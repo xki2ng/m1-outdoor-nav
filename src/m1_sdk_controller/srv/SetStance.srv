@@ -1,0 +1,4 @@
+int32 stance
+---
+bool success
+string message

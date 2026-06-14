@@ -1,0 +1,14 @@
+[Unit]
+Description=M1 Control Server - WebUI process management
+After=network.target
+
+[Service]
+Type=simple
+User=nvidia
+WorkingDirectory=/home/nvidia/m1_outdoor_nav
+ExecStart=/usr/bin/python3 /home/nvidia/m1_outdoor_nav/control_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

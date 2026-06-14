@@ -1,0 +1,14 @@
+/**:
+  ros__parameters:
+    # 目标坐标系
+    target_frame: "base_link"
+    
+    # 输入topic
+    front_lidar_topic: "/front_lidar"
+    rear_lidar_topic: "/rear_lidar"
+    
+    # 输出topic
+    output_topic: "/merged_pointcloud"
+    
+    # 时间同步容差（秒）
+    timeout_sec: 0.1

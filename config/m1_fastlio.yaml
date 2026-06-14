@@ -1,0 +1,52 @@
+/**:
+    ros__parameters:
+        feature_extract_enable: false     # 关闭特征提取，用全部点做ICP（适合密集LiDAR）
+        point_filter_num: 3
+        max_iteration: 3
+        filter_size_surf: 0.5
+        filter_size_map: 0.5
+        cube_side_length: 1000.0
+        runtime_pos_log_enable: false
+        map_file_path: "./m1_outdoor_map.pcd"
+
+        common:
+            lid_topic:  "/front_lidar"         # ✅ 只用前雷达
+            imu_topic:  "/front_lidar/imu"     # ✅ 前雷达内置IMU
+            time_sync_en: false                # 时间戳已同步
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            lidar_type: 2                # Velodyne/RoboSense 机械式 (Airy96)
+            scan_line: 96                # Airy96 96线
+            scan_rate: 10                # 转速 10Hz
+            timestamp_unit: 2            # 微秒
+            blind: 2.0                   # 盲区 2m
+
+        mapping:
+            acc_cov:   1.0e-01           # IMU加速度噪声
+            gyr_cov:   1.0e-01           # IMU角速度噪声
+            b_acc_cov: 1.0e-03           # 加速度bias
+            b_gyr_cov: 1.0e-04           # 角速度bias
+            fov_degree:    360.0
+            det_range:     150.0
+            extrinsic_est_en:  true      # 在线估计外参
+            extrinsic_T: [0.0, 0.0, 0.0]
+            extrinsic_R: [ 1.0,  0.0,  0.0,
+                           0.0,  1.0,  0.0,
+                           0.0,  0.0,  1.0]
+
+        frames:
+            map_frame:   "map"           # ✅ 使用标准帧名
+            odom_frame:  "odom"          # ✅ 使用标准帧名
+            body_frame:  "base_link"     # ✅ 使用标准帧名
+
+        publish:
+            path_en:  true
+            scan_publish_en:  true
+            dense_publish_en: true
+            scan_bodyframe_pub_en: true
+            map_en:  true                # 开启累积地图发布
+
+        pcd_save:
+            pcd_save_en: false
+            interval: -1

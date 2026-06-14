@@ -1,0 +1,5 @@
+float32 left_right
+float32 up_down
+---
+bool success
+string message

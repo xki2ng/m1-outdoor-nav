@@ -1,0 +1,18 @@
+/**:
+  ros__parameters:
+    robot_ip: "192.168.168.168"
+    robot_port: "8081"
+    
+    # cmd_vel超时保护（毫秒）
+    cmd_vel_timeout_ms: 500
+    
+    # 坐标系
+    odom_frame: "odom"
+    base_frame: "base_link"
+    
+    # 是否发布TF（如果FAST-LIO发布map->odom，这里只发布odom->base_link）
+    publish_tf: true
+    
+    # 速度缩放系数（0.0-1.0）
+    # 1.0 = 全速，0.5 = 半速
+    speed_scale: 0.8

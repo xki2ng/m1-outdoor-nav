@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-coreui-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>M1 铜锤 · 控制中心</title>
+  <link rel="stylesheet" href="vendor/simplebar.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="vendor/coreui.min.css">
+  <link rel="stylesheet" href="vendor/coreui-icons.min.css">
+  <script>window._AMapSecurityConfig={securityJsCode:'b7843fc3d32249d2f7610fff687514eb'};</script>
+
+  <style>
+    :root {
+      --m1-accent: #3b82f6;
+      --m1-danger: #ef4444;
+      --m1-success: #22c55e;
+      --m1-warning: #f59e0b;
+      --dpad-size: 56px;
+      --dpad-gap: 6px;
+      --fs-base: .82rem;
+      --fs-sm: .72rem;
+      --fs-xs: .65rem;
+    }
+
+    /* ── Mobile scale ── */
+    @media (max-width: 576px) {
+      :root { --dpad-size: 62px; --dpad-gap: 5px; --fs-base: .88rem; --fs-sm: .78rem; --fs-xs: .7rem; }
+    }
+
+    * { -webkit-tap-highlight-color: transparent; }
+
+    /* ── Connection LED ── */
+    .conn-led { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .conn-led.online  { background: var(--m1-success); box-shadow: 0 0 6px var(--m1-success); }
+    .conn-led.offline { background: var(--m1-danger); box-shadow: 0 0 6px var(--m1-danger); }
+
+    /* ── D-PAD ── */
+    .dpad-wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .dpad-row { display: flex; justify-content: center; gap: var(--dpad-gap); }
+    .dpad-btn {
+      width: var(--dpad-size); height: var(--dpad-size); border-radius: 50%;
+      border: 2px solid rgba(255,255,255,.15); background: rgba(255,255,255,.04);
+      color: rgba(255,255,255,.7); font-size: 1.2rem; cursor: pointer;
+      transition: all .12s ease; position: relative; display: flex;
+      align-items: center; justify-content: center; user-select: none;
+      touch-action: manipulation; -webkit-touch-callout: none;
+    }
+    .dpad-btn:active, .dpad-btn.pressed {
+      background: var(--m1-accent); border-color: var(--m1-accent);
+      color: #fff; box-shadow: 0 0 18px rgba(59,130,246,.5); transform: scale(1.06);
+    }
+    .dpad-stop {
+      width: var(--dpad-size); height: var(--dpad-size); border-radius: 50%;
+      border: 2px solid rgba(239,68,68,.35); background: rgba(239,68,68,.08);
+      color: var(--m1-danger); font-size: 1.1rem; cursor: pointer;
+      transition: all .12s ease; position: relative; display: flex;
+      align-items: center; justify-content: center; user-select: none;
+      touch-action: manipulation; -webkit-touch-callout: none;
+    }
+    .dpad-stop:active { background: var(--m1-danger); color: #fff; box-shadow: 0 0 18px rgba(239,68,68,.5); }
+
+    .dpad-key {
+      position: absolute; bottom: 2px; right: 4px; font-size: .52rem;
+      font-weight: 700; color: rgba(255,255,255,.28); pointer-events: none; line-height: 1;
+    }
+
+    /* ── Turn row ── */
+    .turn-row { display: flex; justify-content: center; gap: 12px; }
+
+    /* ── Velocity ── */
+    .vel-display {
+      font-family: 'SF Mono','Cascadia Code',monospace; font-size: var(--fs-sm);
+      background: rgba(255,255,255,.05); border-radius: 6px; padding: 5px 10px;
+      display: inline-flex; gap: 10px;
+    }
+
+    /* ── Speed sliders ── */
+    .form-range { height: 5px; cursor: pointer; }
+    .form-range::-webkit-slider-thumb { width: 20px; height: 20px; }
+    .form-range::-moz-range-thumb { width: 20px; height: 20px; }
+
+    /* ── Selector groups ── */
+    .sel-group .btn-check:checked + .btn { box-shadow: 0 0 10px var(--m1-accent); border-color: var(--m1-accent); }
+
+    /* ── State values ── */
+    .state-value { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+    .state-label { font-size: var(--fs-xs); opacity: .45; text-transform: uppercase; letter-spacing: .5px; }
+    @media (max-width: 576px) { .state-value { font-size: 1.1rem; } }
+
+    /* ── Battery ── */
+    .batt-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+    .batt-fill { height: 100%; border-radius: 3px; transition: width .4s; }
+
+    /* ── Quick action ── */
+    .qa-btn {
+      border-radius: 8px; border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.03); color: rgba(255,255,255,.7);
+      padding: 9px 6px; font-size: var(--fs-sm); text-align: center;
+      cursor: pointer; transition: all .12s ease; position: relative;
+      user-select: none; min-height: 40px; display: flex;
+      align-items: center; justify-content: center; -webkit-touch-callout: none;
+    }
+    @media (max-width: 576px) { .qa-btn { min-height: 44px; font-size: var(--fs-base); border-radius: 10px; } }
+    .qa-btn:hover { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.2); }
+    .qa-btn:active { transform: scale(.95); }
+    .qa-btn.qa-success:active { background: var(--m1-success); border-color: var(--m1-success); color: #fff; }
+    .qa-btn.qa-warning:active { background: var(--m1-warning); border-color: var(--m1-warning); color: #000; }
+    .qa-btn.qa-danger:active { background: var(--m1-danger); border-color: var(--m1-danger); color: #fff; }
+    .qa-btn.qa-info:active { background: var(--m1-accent); border-color: var(--m1-accent); color: #fff; }
+
+    /* ── Cards ── */
+    .card { border: 1px solid rgba(255,255,255,.06); }
+    .card-header { font-weight: 600; font-size: var(--fs-sm); padding: .5rem .75rem; }
+    .card-body { font-size: var(--fs-base); padding: .6rem .7rem; }
+
+    /* ── Tabs ── */
+    .tab-nav { display: flex; gap: 0; border-bottom: 2px solid rgba(255,255,255,.08); margin-bottom: .75rem; }
+    .tab-btn { background: none; border: none; color: rgba(255,255,255,.5); padding: 8px 20px; font-size: var(--fs-base); font-weight: 500; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: all .2s; }
+    .tab-btn.active { color: var(--m1-accent); border-bottom-color: var(--m1-accent); }
+    .tab-page { display: none; }
+    .tab-page.active { display: block; }
+
+    /* ── Header ── */
+    .header { padding: .4rem .75rem; }
+    @media (max-width: 576px) { .header { padding: .35rem .5rem; } }
+
+    /* ── Amap ── */
+    #amap-container { width: 100%; height: calc(100vh - 140px); min-height: 350px; border-radius: 8px; overflow: hidden; }
+    @media (max-width: 576px) { #amap-container { height: calc(100vh - 200px); min-height: 280px; } }
+    .map-coords { position: absolute; bottom: 8px; left: 8px; z-index: 100; background: rgba(0,0,0,.75); color: #fff; padding: 4px 10px; border-radius: 6px; font-family: 'SF Mono',monospace; font-size: var(--fs-xs); }
+    .map-actions { position: absolute; top: 8px; right: 8px; z-index: 100; display: flex; flex-direction: column; gap: 5px; }
+    .map-actions .btn { pointer-events: auto; }
+    .waypoint-panel { max-height: 250px; overflow-y: auto; }
+    .waypoint-item { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,.05); font-size: var(--fs-sm); }
+    .waypoint-item .coord { font-family: 'SF Mono',monospace; color: rgba(255,255,255,.5); }
+    .map-loading { display: flex; align-items: center; justify-content: center; height: 100%; color: rgba(255,255,255,.3); }
+    .btn-outline-purple { color: #a78bfa; border-color: #a78bfa; background: transparent; }
+    .btn-outline-purple:hover { color: #fff; background: #a78bfa; border-color: #a78bfa; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 2px; }
+
+    /* ── Dark body ── */
+    body { background: #14181e; overflow-x: hidden; }
+
+    /* ── Gamepad monitor ── */
+    .gp-btn {
+      width: 38px; height: 32px; border-radius: 5px;
+      background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+      color: rgba(255,255,255,.25); font-size: .55rem; font-weight: 600;
+      display: flex; align-items: center; justify-content: center; transition: all .08s;
+    }
+    .gp-btn.on { background: var(--m1-accent); border-color: var(--m1-accent); color: #fff; box-shadow: 0 0 8px rgba(59,130,246,.4); }
+    .gp-axis-bar { width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }
+    .gp-axis-fill { height: 100%; border-radius: 2px; background: var(--m1-warning); transition: width .05s linear; }
+    @media (max-width: 576px) { .gp-btn { width: 44px; height: 38px; font-size: .62rem; } }
+  </style>
+</head>
+<body>
+
+  <div class="wrapper d-flex flex-column min-vh-100">
+
+    <!-- Header -->
+    <header class="header header-sticky">
+      <div class="container-fluid d-flex align-items-center">
+        <span style="font-size:1.3rem;margin-right:8px;">🦾</span>
+        <div>
+          <span class="h6 mb-0" style="font-size:var(--fs-base)">铜锤 M1</span>
+          <small class="text-medium-emphasis ms-2 d-none d-sm-inline" style="font-size:var(--fs-xs)">Control Center</small>
+        </div>
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <span class="badge" id="robot-mode-badge" style="background:rgba(255,255,255,.08);font-size:var(--fs-xs);font-weight:400">--</span>
+          <span class="text-medium-emphasis d-none d-sm-inline" id="uptime-display" style="font-size:var(--fs-xs)">--</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <div class="px-2 px-sm-3"><div class="tab-nav">
+      <button class="tab-btn active" onclick="switchTab('dashboard')">控制面板</button>
+      <button class="tab-btn" onclick="switchTab('map')">导航地图</button>
+    </div></div>
+
+    <!-- ═══════════ TAB: 控制面板 ═══════════ -->
+    <div class="tab-page active" id="tab-dashboard">
+    <div class="body flex-grow-1 px-2 px-sm-3">
+      <div class="container-fluid">
+        <div class="row g-2 g-sm-3">
+
+          <!-- ── 卡片1: 状态 + 进程 ── -->
+          <div class="col-12 col-md-6 col-lg-4">
+            <div class="card h-100">
+              <div class="card-header d-flex align-items-center">
+                <span>机器人状态</span>
+                <span class="vr mx-2 d-none d-md-inline"></span>
+                <span class="conn-led offline d-none d-md-inline" id="conn-led"></span>
+                <span id="conn-status-text" class="text-medium-emphasis ms-1 d-none d-md-inline" style="font-size:var(--fs-xs)">未连接</span>
+              </div>
+              <div class="card-body">
+                <!-- 姿态/模式/速度档 -->
+                <div class="d-flex justify-content-between mb-2">
+                  <div><div class="state-label">姿态</div><div class="state-value" id="st-posture">--</div></div>
+                  <div><div class="state-label">模式</div><div class="state-value" id="st-mode">--</div></div>
+                  <div><div class="state-label">速度档</div><div class="state-value" id="st-speed">--</div></div>
+                </div>
+                <hr class="my-1" style="border-color:rgba(255,255,255,.06)">
+                <!-- 电池1 -->
+                <div class="d-flex justify-content-between" style="font-size:var(--fs-sm)"><span>电池1</span><span id="batt1-pct">--</span></div>
+                <div class="batt-bar"><div class="batt-fill" id="batt1-fill" style="width:0%;background:var(--m1-success)"></div></div>
+                <div class="d-flex justify-content-between mb-2" style="font-size:var(--fs-xs);opacity:.55">
+                  <span id="st-batt1-temp">--°C</span><span id="st-batt1-volt">--V</span>
+                </div>
+                <!-- 电池2 -->
+                <div class="d-flex justify-content-between" style="font-size:var(--fs-sm)"><span>电池2</span><span id="batt2-pct" style="color:var(--m1-accent)">--</span></div>
+                <div class="batt-bar"><div class="batt-fill" id="batt2-fill" style="width:0%;background:var(--m1-accent)"></div></div>
+                <div class="d-flex justify-content-between mb-2" style="font-size:var(--fs-xs);opacity:.55">
+                  <span id="st-batt2-temp">--°C</span><span id="st-batt2-volt">--V</span>
+                </div>
+                <hr class="my-1" style="border-color:rgba(255,255,255,.06)">
+                <!-- 灯光 -->
+                <div class="d-flex gap-1 mb-2">
+                  <button class="btn btn-outline-warning btn-sm flex-grow-1" id="btn-front-light" style="font-size:var(--fs-xs)" onclick="toggleLight('front')">前灯关</button>
+                  <button class="btn btn-outline-warning btn-sm flex-grow-1" id="btn-back-light" style="font-size:var(--fs-xs)" onclick="toggleLight('back')">后灯关</button>
+                  <button class="btn btn-outline-info btn-sm flex-grow-1" id="btn-auto-light" style="font-size:var(--fs-xs)" onclick="toggleLight('auto')">自动关</button>
+                </div>
+                <!-- 故障 -->
+                <div class="mb-1" id="fault-list" style="font-size:var(--fs-xs);max-height:55px;overflow-y:auto">
+                  <div class="text-medium-emphasis text-center py-1">无故障</div>
+                </div>
+                <hr class="my-1" style="border-color:rgba(255,255,255,.06)">
+                <!-- 急停/首尾/光照 -->
+                <div class="d-flex justify-content-between mb-1" style="font-size:var(--fs-xs);opacity:.55">
+                  <span>急停 <span id="st-err">--</span></span>
+                  <span>首尾 <span id="st-head-dir" style="color:var(--m1-success)">--</span></span>
+                  <span>光照 <span id="st-lux">--</span></span>
+                </div>
+                <!-- 关节温度 -->
+                <div style="font-size:var(--fs-xs);opacity:.5" class="mb-1">关节温度</div>
+                <div id="joint-temps" style="font-size:var(--fs-xs)">
+                  <div class="text-medium-emphasis text-center py-1">等待数据...</div>
+                </div>
+                <hr class="my-2" style="border-color:rgba(255,255,255,.08)">
+                <!-- ═══ 进程管理 ═══ -->
+                <div class="d-flex align-items-center flex-wrap mb-1" style="font-size:var(--fs-xs);gap:4px">
+                  <span class="opacity-50">进程</span>
+                  <span class="badge" id="proc-status-badge" style="background:rgba(255,255,255,.08);font-size:var(--fs-xs);font-weight:400">检测中...</span>
+                  <span class="ms-1 opacity-50" id="proc-rosbridge" style="font-size:var(--fs-xs)">rosbridge: --</span>
+                  <span class="opacity-50" id="proc-controller" style="font-size:var(--fs-xs)">controller: --</span>
+                </div>
+                <div class="d-flex gap-1 mb-1">
+                  <button class="btn btn-outline-primary btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="callSrv('/take_control')">夺取控制</button>
+                  <button class="btn btn-outline-secondary btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="callSrv('/release_control')">释放控制</button>
+                </div>
+                <div class="d-flex gap-1">
+                  <button class="btn btn-success btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/start')">启动</button>
+                  <button class="btn btn-danger btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/stop')">停止</button>
+                  <button class="btn btn-warning btn-sm flex-grow-1" style="font-size:var(--fs-xs);color:#000" onclick="ctrlAPI('/restart')">重启</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ── 卡片2: 方向控制 ── -->
+          <div class="col-12 col-md-6 col-lg-4 order-first order-md-0">
+            <div class="card h-100">
+              <div class="card-header d-flex align-items-center">
+                <span>方向控制</span>
+              </div>
+              <div class="card-body text-center">
+                <!-- D-Pad -->
+                <div class="dpad-wrap mb-2">
+                  <div class="dpad-row">
+                    <div style="width:var(--dpad-size);height:var(--dpad-size)"></div>
+                    <button class="dpad-btn" id="btn-fwd"
+                      onmousedown="startBtn('fwd')" onmouseup="stopBtn()" onmouseleave="stopBtn()"
+                      ontouchstart="startBtn('fwd');event.preventDefault()" ontouchend="stopBtn()">▲<span class="dpad-key">W</span></button>
+                    <div style="width:var(--dpad-size);height:var(--dpad-size)"></div>
+                  </div>
+                  <div class="dpad-row">
+                    <button class="dpad-btn" id="btn-left"
+                      onmousedown="startBtn('left')" onmouseup="stopBtn()" onmouseleave="stopBtn()"
+                      ontouchstart="startBtn('left');event.preventDefault()" ontouchend="stopBtn()">◀<span class="dpad-key">A</span></button>
+                    <button class="dpad-stop" onclick="setVel(0,0,0)">■<span class="dpad-key">Sp</span></button>
+                    <button class="dpad-btn" id="btn-right"
+                      onmousedown="startBtn('right')" onmouseup="stopBtn()" onmouseleave="stopBtn()"
+                      ontouchstart="startBtn('right');event.preventDefault()" ontouchend="stopBtn()">▶<span class="dpad-key">D</span></button>
+                  </div>
+                  <div class="dpad-row">
+                    <div style="width:var(--dpad-size);height:var(--dpad-size)"></div>
+                    <button class="dpad-btn" id="btn-back"
+                      onmousedown="startBtn('back')" onmouseup="stopBtn()" onmouseleave="stopBtn()"
+                      ontouchstart="startBtn('back');event.preventDefault()" ontouchend="stopBtn()">▼<span class="dpad-key">S</span></button>
+                    <div style="width:var(--dpad-size);height:var(--dpad-size)"></div>
+                  </div>
+                </div>
+                <!-- Turn -->
+                <div class="turn-row mb-2">
+                  <button class="dpad-btn" id="btn-tleft"
+                    onmousedown="startBtn('tleft')" onmouseup="stopBtn()" onmouseleave="stopBtn()"
+                    ontouchstart="startBtn('tleft');event.preventDefault()" ontouchend="stopBtn()">↺<span class="dpad-key">Q</span></button>
+                  <button class="dpad-btn" id="btn-tright"
+                    onmousedown="startBtn('tright')" onmouseup="stopBtn()" onmouseleave="stopBtn()"
+                    ontouchstart="startBtn('tright');event.preventDefault()" ontouchend="stopBtn()">↻<span class="dpad-key">E</span></button>
+                </div>
+                <!-- Speed sliders -->
+                <div class="text-start mb-1" style="font-size:var(--fs-sm)">
+                  <label class="form-label mb-0 opacity-50">直行 <span id="lin-pct">25</span>%</label>
+                  <input type="range" class="form-range" id="lin-speed" min="10" max="100" value="25" oninput="updateSpeedPct()">
+                </div>
+                <div class="text-start mb-2" style="font-size:var(--fs-sm)">
+                  <label class="form-label mb-0 opacity-50">转向 <span id="ang-pct">25</span>%</label>
+                  <input type="range" class="form-range" id="ang-speed" min="10" max="100" value="25" oninput="updateSpeedPct()">
+                </div>
+                <!-- Velocity display -->
+                <div class="vel-display mb-1">前<span id="vel-vx">0.00</span> 横<span id="vel-vy">0.00</span> 转<span id="vel-wz">0.00</span> <span id="gp-ind" class="d-none" style="color:var(--m1-warning);font-size:.6rem">🎮</span></div>
+                <div class="mb-2" style="font-size:var(--fs-xs);opacity:.45">
+                  <span id="real-vel">速度: --</span> <span class="ms-2" id="real-att">姿态: --</span>
+                </div>
+                <hr class="my-2" style="border-color:rgba(255,255,255,.06)">
+                <!-- Head -->
+                <div class="text-start" style="font-size:var(--fs-sm)">
+                  <span class="opacity-50">头部</span>
+                  <input type="range" class="form-range mt-1" min="-1" max="1" step="0.1" value="0" id="head-ud"
+                    oninput="sendHead()" onchange="this.value=0;sendHead()">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ── 卡片3: 速度 / 动作 ── -->
+          <div class="col-12 col-md-6 col-lg-4">
+            <div class="card h-100">
+              <div class="card-header"><span>速度 / 动作</span></div>
+              <div class="card-body">
+                <!-- Speed gear -->
+                <div class="mb-2">
+                  <div class="opacity-50 mb-1" style="font-size:var(--fs-sm)">速度等级</div>
+                  <div class="btn-group w-100 sel-group" role="group">
+                    <input type="radio" class="btn-check" name="speed" id="spd-low" autocomplete="off" onchange="callSrv('/set_speed_low')">
+                    <label class="btn btn-outline-secondary btn-sm position-relative" for="spd-low">低速 <span class="dpad-key">1</span></label>
+                    <input type="radio" class="btn-check" name="speed" id="spd-mid" autocomplete="off" onchange="callSrv('/set_speed_mid')">
+                    <label class="btn btn-outline-secondary btn-sm position-relative" for="spd-mid">中速 <span class="dpad-key">2</span></label>
+                    <input type="radio" class="btn-check" name="speed" id="spd-high" autocomplete="off" onchange="callSrv('/set_speed_high')">
+                    <label class="btn btn-outline-secondary btn-sm position-relative" for="spd-high">高速 <span class="dpad-key">3</span></label>
+                  </div>
+                </div>
+                <!-- Mode -->
+                <div class="mb-2">
+                  <div class="opacity-50 mb-1" style="font-size:var(--fs-sm)">运动模式</div>
+                  <div class="btn-group w-100 sel-group" role="group">
+                    <input type="radio" class="btn-check" name="mode" id="mod-gen" autocomplete="off" onchange="callSrv('/set_mode_general')">
+                    <label class="btn btn-outline-secondary btn-sm" for="mod-gen">通用</label>
+                    <input type="radio" class="btn-check" name="mode" id="mod-inp" autocomplete="off" onchange="callSrv('/set_mode_inplace')">
+                    <label class="btn btn-outline-secondary btn-sm" for="mod-inp">原地</label>
+                    <input type="radio" class="btn-check" name="mode" id="mod-stair" autocomplete="off" onchange="callSrv('/set_mode_stair')">
+                    <label class="btn btn-outline-secondary btn-sm" for="mod-stair">登阶</label>
+                  </div>
+                </div>
+                <!-- Speed table -->
+                <table class="table table-borderless table-sm mb-1 text-center" style="font-size:var(--fs-xs)">
+                  <thead><tr class="opacity-40"><th class="text-start ps-1">档位</th><th>直行</th><th>转弯</th><th>平移</th></tr></thead>
+                  <tbody>
+                    <tr id="spt-low"><td class="text-start ps-1 fw-semibold">低速</td><td>1.0</td><td>2.0</td><td>0.5</td></tr>
+                    <tr id="spt-mid"><td class="text-start ps-1 fw-semibold">中速</td><td>2.0</td><td>1.5</td><td>—</td></tr>
+                    <tr id="spt-high"><td class="text-start ps-1 fw-semibold">高速</td><td>3.0</td><td>1.0</td><td>—</td></tr>
+                  </tbody>
+                </table>
+                <div class="opacity-40 mb-2" style="font-size:var(--fs-xs)">中高速禁止平移</div>
+                <hr class="my-2" style="border-color:rgba(255,255,255,.06)">
+                <!-- Quick actions -->
+                <div class="opacity-50 mb-1" style="font-size:var(--fs-sm)">快速动作</div>
+                <div class="d-flex gap-1 mb-1">
+                  <button class="qa-btn qa-success flex-grow-1" onclick="callSrv('/stand_up')">站立<span class="dpad-key">Z</span></button>
+                  <button class="qa-btn qa-warning flex-grow-1" onclick="callSrv('/crawl')">匍匐<span class="dpad-key">X</span></button>
+                  <button class="qa-btn qa-danger flex-grow-1" onclick="callSrv('/lie_down')">卧倒<span class="dpad-key">C</span></button>
+                  <button class="qa-btn qa-warning flex-grow-1" onclick="callSrv('/climb')">登高</button>
+                </div>
+                <div class="d-flex gap-1 mb-1">
+                  <button class="qa-btn qa-info flex-grow-1" onclick="callSrv('/gait')">步态</button>
+                  <button class="qa-btn qa-info flex-grow-1" onclick="callSrv('/slim')">缩身</button>
+                  <button class="qa-btn qa-info flex-grow-1" onclick="callSrv('/dsb')">越障</button>
+                  <button class="qa-btn qa-info flex-grow-1" onclick="callSrv('/locked')">锁定</button>
+                </div>
+                <div class="d-flex gap-1">
+                  <button class="qa-btn flex-grow-1" style="border-color:rgba(168,85,247,.3)" id="btn-reverse" onclick="callSrv('/reverse_head_tail')">首尾反转</button>
+                  <button class="qa-btn flex-grow-1" style="border-color:rgba(239,68,68,.3);color:var(--m1-danger)" onclick="callSrv('/emergency_stop')">急停<span class="dpad-key">Esc</span></button>
+                  <button class="qa-btn flex-grow-1" style="border-color:rgba(34,197,94,.3);color:var(--m1-success)" onclick="callSrv('/release_emergency')">解除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div><!-- .row -->
+
+        <!-- ═══ 手柄键位采集 ═══ -->
+        <div class="row g-2 g-sm-3 mb-3">
+          <div class="col-12">
+            <div class="card">
+              <div class="card-header d-flex align-items-center justify-content-between">
+                <span>手柄键位采集</span>
+                <span class="text-medium-emphasis" id="gp-status" style="font-size:var(--fs-xs)">未检测到手柄 — 请连接后按任意键激活</span>
+              </div>
+              <div class="card-body" style="padding:.5rem .7rem">
+                <div id="gp-buttons" class="d-flex gap-1 flex-wrap mb-2" style="min-height:34px">
+                  <span class="text-medium-emphasis" style="font-size:var(--fs-xs)">等待手柄...</span>
+                </div>
+                <div id="gp-axes" class="row gx-2 gy-1" style="font-size:var(--fs-xs)">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ TAB: 导航地图 ═══════════ -->
+  <div class="tab-page" id="tab-map">
+    <div class="body flex-grow-1 px-2 px-sm-3">
+      <div class="container-fluid">
+        <div class="row g-2 g-sm-3">
+          <div class="col-12 col-lg-8">
+            <div class="card h-100">
+              <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-1">
+                <span>高德地图</span>
+                <div class="d-flex gap-1">
+                  <button class="btn btn-outline-primary btn-sm" onclick="mapSetLayer(0)" style="font-size:var(--fs-xs)">标准</button>
+                  <button class="btn btn-outline-primary btn-sm" onclick="mapSetLayer(1)" style="font-size:var(--fs-xs)">卫星</button>
+                  <button class="btn btn-warning btn-sm" id="btn-gps-center" onclick="toggleGPSCenter()" style="font-size:var(--fs-xs)">GPS居中:开</button>
+                  <button class="btn btn-success btn-sm" id="btn-record-path" onclick="toggleRecording()" style="font-size:var(--fs-xs)">记录:开</button>
+                  <button class="btn btn-outline-info btn-sm" onclick="exportPath()" style="font-size:var(--fs-xs)">📥导出</button>
+                </div>
+              </div>
+              <div class="card-body p-0 position-relative">
+                <div class="map-loading" id="map-loading">加载高德地图中...</div>
+                <div id="amap-container" style="display:none"></div>
+                <div class="map-coords" id="map-coords" style="display:none">--</div>
+                <div class="map-actions">
+                  <button class="btn btn-primary btn-sm" onclick="addWaypointAtCenter()">📍</button>
+                  <button class="btn btn-outline-danger btn-sm" onclick="clearWaypoints()">🗑</button>
+                  <button class="btn btn-outline-success btn-sm" onclick="toggleRoute()">🧭</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-lg-4">
+            <div class="card h-100">
+              <div class="card-header d-flex align-items-center justify-content-between">
+                <span>途经点</span>
+                <button class="btn btn-outline-secondary btn-sm" onclick="clearWaypoints()" style="font-size:var(--fs-xs)">清空</button>
+              </div>
+              <div class="card-body">
+                <div class="waypoint-panel" id="waypoint-list">
+                  <div class="text-medium-emphasis text-center py-3" style="font-size:var(--fs-sm)">点击地图或 📍 添加途经点</div>
+                </div>
+                <hr>
+                <div style="font-size:var(--fs-sm);opacity:.55">
+                  <div>机器人位置: <span id="gps-status">等待 GPS...</span></div>
+                  <div class="mt-1">地图中心: <span id="map-center" class="font-monospace">--</span></div>
+                  <div class="mt-1">缩放: <span id="map-zoom">--</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- .wrapper -->
+
+  <script src="vendor/roslib.min.js"></script>
+  <script src="vendor/coreui.bundle.min.js"></script>
+
+  <script>
+  const ROS_WS=`ws://${location.hostname}:9090`;
+  const CTRL_HOST=`http://${location.hostname}:8001`;
+  let currentSpeedLevel=0;
+  const DEADMAN_MS=500;
+  let ros=null,cmdVelTopic=null,cmdInterval=null;
+  let vx=0,vy=0,wz=0,lastCmdTime=0;
+  const keys={};
+  const lightState={front:false,back:false,auto:false};
+
+  function connectROS() {
+    if(ros){ros.close();}
+    ros=new ROSLIB.Ros({url:ROS_WS});
+    ros.on('connection',()=>{setConnectionStatus(true);startCmdLoop();subscribeState();subscribeFaults();subscribeMCSensor();subscribeLuxSensor();subscribeGPS();});
+    ros.on('close',()=>{setConnectionStatus(false);if(cmdInterval){clearInterval(cmdInterval);cmdInterval=null;}});
+    ros.on('error',e=>console.warn('ROS error:',e));
+  }
+
+  function setConnectionStatus(online) {
+    ['conn-led','conn-led-m'].forEach(id=>{const el=document.getElementById(id);if(el)el.className='conn-led '+(online?'online':'offline');});
+    ['conn-status-text','conn-status-text-m'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=online?'ROS 已连接':'未连接';});
+  }
+
+  function startCmdLoop() {
+    if(!cmdVelTopic)cmdVelTopic=new ROSLIB.Topic({ros,name:'/cmd_vel',messageType:'geometry_msgs/Twist'});
+    if(cmdInterval)clearInterval(cmdInterval);
+    cmdInterval=setInterval(()=>{
+      if(activeBtn)applyBtnVel();else if(Date.now()-lastCmdTime>DEADMAN_MS){vx=vy=wz=0;}
+      cmdVelTopic.publish({linear:{x:vy,y:vx,z:0},angular:{x:0,y:0,z:wz}});
+      updateVelDisplay();
+    },20);
+  }
+
+  function setVel(nvx,nvy,nwz){vx=nvx;vy=nvy;wz=nwz;lastCmdTime=Date.now();}
+  function updateVelDisplay(){
+    document.getElementById('vel-vx').textContent=vy.toFixed(2);
+    document.getElementById('vel-vy').textContent=vx.toFixed(2);
+    document.getElementById('vel-wz').textContent=wz.toFixed(2);
+  }
+
+  function callSrv(name,type='std_srvs/srv/Trigger',request={}){
+    if(!ros||!ros.isConnected){console.warn('ROS not connected');return;}
+    const srv=new ROSLIB.Service({ros,name,serviceType:type});
+    srv.callService(new ROSLIB.ServiceRequest(request),r=>console.log(name,'→',r),e=>console.error(name,'✗',e));
+    setTimeout(()=>{if(srv)srv.unadvertise();},2000);
+  }
+  function callSetBool(name,data){callSrv(name,'std_srvs/srv/SetBool',{data});}
+  function sendHead(){
+    const ud=parseFloat(document.getElementById('head-ud').value);
+    callSrv('/control_head','m1_sdk_controller/srv/ControlHead',{left_right:0,up_down:ud});
+  }
+  function toggleLight(which){
+    lightState[which]=!lightState[which];
+    const n=which==='front'?'/front_light':which==='back'?'/back_light':'/auto_mode_light';
+    callSetBool(n,lightState[which]);updateLightButtons();
+  }
+  function updateLightButtons(){
+    const labels={front:'前灯',back:'后灯',auto:'自动'};
+    ['front','back','auto'].forEach(w=>{
+      const btn=document.getElementById(`btn-${w}-light`);
+      if(btn){btn.textContent=`${labels[w]}${lightState[w]?'开':'关'}`;
+        btn.className=`btn btn-sm flex-grow-1 ${lightState[w]?'btn-warning':'btn-outline-warning'}`;
+        if(w==='auto')btn.className=`btn btn-sm flex-grow-1 ${lightState.auto?'btn-info':'btn-outline-info'}`;}
+    });
+  }
+
+  let linPct=.25,angPct=.25,activeBtn=null;
+  const MOVE_LIMIT={fwd:1.0,lat:0.3,yaw:1.0};
+  function updateSpeedPct(){
+    linPct=parseInt(document.getElementById('lin-speed').value)/100;
+    angPct=parseInt(document.getElementById('ang-speed').value)/100;
+    document.getElementById('lin-pct').textContent=Math.round(linPct*100);
+    document.getElementById('ang-pct').textContent=Math.round(angPct*100);
+  }
+  function applyBtnVel(){
+    if(!activeBtn)return;
+    const fwd=Math.max(-MOVE_LIMIT.fwd,Math.min(MOVE_LIMIT.fwd,linPct));
+    const latLimit=currentSpeedLevel>=2?0:MOVE_LIMIT.lat;
+    const lat=Math.max(-latLimit,Math.min(latLimit,linPct));
+    const yaw=Math.max(-MOVE_LIMIT.yaw,Math.min(MOVE_LIMIT.yaw,angPct));
+    switch(activeBtn){case'fwd':setVel(0,fwd,0);break;case'back':setVel(0,-fwd,0);break;case'left':setVel(lat,0,0);break;case'right':setVel(-lat,0,0);break;case'tleft':setVel(0,0,yaw);break;case'tright':setVel(0,0,-yaw);break;}
+  }
+  function startBtn(dir){activeBtn=dir;applyBtnVel();}
+  function stopBtn(){activeBtn=null;setVel(0,0,0);}
+
+  window.addEventListener('keydown',e=>{
+    if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.target.tagName==='TEXTAREA')return;
+    keys[e.key.toLowerCase()]=true;
+    switch(e.key.toLowerCase()){
+      case'z':callSrv('/stand_up');break;case'x':callSrv('/crawl');break;case'c':callSrv('/lie_down');break;
+      case'v':callSrv('/gait');break;case'b':callSrv('/slim');break;
+      case'1':callSrv('/set_speed_low');document.getElementById('spd-low').checked=true;break;
+      case'2':callSrv('/set_speed_mid');document.getElementById('spd-mid').checked=true;break;
+      case'3':callSrv('/set_speed_high');document.getElementById('spd-high').checked=true;break;
+      case'escape':callSrv('/emergency_stop');setVel(0,0,0);break;
+      case' ':e.preventDefault();setVel(0,0,0);break;
+    }
+    updateKeyboardVel();
+  });
+  window.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;updateKeyboardVel();});
+  function updateKeyboardVel(){
+    let kvx=0,kvy=0,kwz=0;
+    if(keys['w'])kvy=linPct;if(keys['s'])kvy=-linPct;
+    if(currentSpeedLevel<2){if(keys['a'])kvx=linPct;if(keys['d'])kvx=-linPct;}
+    if(keys['q'])kwz=angPct;if(keys['e'])kwz=-angPct;
+    setVel(kvx,kvy,kwz);
+  }
+
+  function subscribeState(){
+    new ROSLIB.Topic({ros,name:'/robot_state',messageType:'m1_sdk_controller/msg/RobotState'}).subscribe(msg=>{
+      const ps={0:'未知',1:'站立',2:'卧倒',3:'匍匐',4:'锁定',5:'通用',6:'原地',7:'登阶',8:'登高',9:'缩身',10:'步态',11:'越障'};
+      document.getElementById('st-posture').textContent=ps[msg.motion_status]||msg.motion_status;
+      const ms={0:'--',1:'通用',2:'原地',3:'登阶'};
+      document.getElementById('st-mode').textContent=ms[msg.sport_mode]||msg.sport_mode;
+      document.getElementById('robot-mode-badge').textContent=ms[msg.sport_mode]||'--';
+      const ss={0:'--',1:'低速',2:'中速',3:'高速'};
+      document.getElementById('st-speed').textContent=ss[msg.speed_level]||msg.speed_level;
+      ['spt-low','spt-mid','spt-high'].forEach((id,i)=>{const r=document.getElementById(id);if(r){r.classList.toggle('table-active',i+1===msg.speed_level);r.style.background=i+1===msg.speed_level?'rgba(59,130,246,.15)':'';}});
+      if(msg.speed_level>=1&&msg.speed_level<=3){document.getElementById(['spd-low','spd-mid','spd-high'][msg.speed_level-1]).checked=true;currentSpeedLevel=msg.speed_level;}
+      if(msg.sport_mode>=1&&msg.sport_mode<=3)document.getElementById(['mod-gen','mod-inp','mod-stair'][msg.sport_mode-1]).checked=true;
+
+      const p1=msg.battery_power1!=null?msg.battery_power1:0,pr1=msg.battery_present1!==false;
+      const v1=msg.battery_voltage1!=null?msg.battery_voltage1.toFixed(1):'--',t1=msg.battery_temp1!=null?msg.battery_temp1.toFixed(0):'--';
+      const b1e=document.getElementById('batt1-pct'),b1f=document.getElementById('batt1-fill');
+      if(pr1){b1e.textContent=`${p1.toFixed(0)}%`;b1e.style.color='';b1f.style.width=`${p1}%`;b1f.style.background=p1>30?'var(--m1-success)':p1>15?'var(--m1-warning)':'var(--m1-danger)';
+        document.getElementById('st-batt1-temp').textContent=`${t1}°C`;document.getElementById('st-batt1-volt').textContent=`${v1}V`;}
+      else{b1e.textContent='离线';b1e.style.color='rgba(255,255,255,.2)';b1f.style.width='0%';document.getElementById('st-batt1-temp').textContent='--';document.getElementById('st-batt1-volt').textContent='--';}
+
+      const p2=msg.battery_power2!=null?msg.battery_power2:0,pr2=msg.battery_present2===true;
+      const v2=msg.battery_voltage2!=null?msg.battery_voltage2.toFixed(1):'--',t2=msg.battery_temp2!=null?msg.battery_temp2.toFixed(0):'--';
+      const b2e=document.getElementById('batt2-pct'),b2f=document.getElementById('batt2-fill');
+      if(pr2){b2e.textContent=`${p2.toFixed(0)}%`;b2e.style.color='';b2f.style.width=`${p2}%`;b2f.style.background=p2>30?'var(--m1-accent)':p2>15?'var(--m1-warning)':'var(--m1-danger)';
+        document.getElementById('st-batt2-temp').textContent=`${t2}°C`;document.getElementById('st-batt2-volt').textContent=`${v2}V`;}
+      else{b2e.textContent='离线';b2e.style.color='rgba(255,255,255,.2)';b2f.style.width='0%';document.getElementById('st-batt2-temp').textContent='--';document.getElementById('st-batt2-volt').textContent='--';}
+
+      const soft=msg.software_emergency_status===1?'':'软',hard=msg.hardware_emergency_status===1?'':'硬';
+      document.getElementById('st-err').textContent=[soft,hard].filter(Boolean).join('+')+'急停'||'无';
+      if(![soft,hard].filter(Boolean).length)document.getElementById('st-err').textContent='无';
+
+      const hd=document.getElementById('st-head-dir');
+      if(msg.head_direction===1){hd.textContent='正向';hd.style.color='var(--m1-success)';const br=document.getElementById('btn-reverse');if(br){br.classList.remove('btn-outline-warning');br.classList.add('btn-outline-purple');}}
+      else if(msg.head_direction===2){hd.textContent='反向';hd.style.color='var(--m1-warning)';const br=document.getElementById('btn-reverse');if(br){br.classList.remove('btn-outline-purple');br.classList.add('btn-outline-warning');}}
+
+      if(msg.front_fill_light!==undefined)lightState.front=(msg.front_fill_light===1);
+      if(msg.back_fill_light!==undefined)lightState.back=(msg.back_fill_light===1);
+      updateLightButtons();
+
+      if(msg.joint_temps&&msg.joint_temps.length>0){
+        const names=msg.joint_names||[],legs={fl:[],fr:[],bl:[],br:[]},lbl={fl:'FL',fr:'FR',bl:'BL',br:'BR'};
+        msg.joint_temps.forEach((t,i)=>{const nm=names[i]||'',pfx=nm.slice(0,2).toLowerCase(),num=parseInt(nm.slice(2))||0;if(legs[pfx])legs[pfx].push({num,t});});
+        Object.values(legs).forEach(a=>a.sort((a,b)=>a.num-b.num));
+        const tc=t=>t>70?'var(--m1-danger)':t>50?'var(--m1-warning)':'var(--m1-success)';
+        document.getElementById('joint-temps').innerHTML=Object.entries(legs).map(([lg,jts])=>jts.length?`<div class="d-flex justify-content-between mb-0"><span style="opacity:.5">${lbl[lg]}</span><span>${jts.map(j=>`<span style="color:${tc(j.t)}">${j.t.toFixed(0)}°</span>`).join(' ')}</span></div>`:'').join('');
+      }
+      const ut=document.getElementById('uptime-display');if(ut)ut.textContent=new Date().toLocaleTimeString('zh-CN');
+    });
+  }
+
+  function subscribeFaults(){
+    new ROSLIB.Topic({ros,name:'/faults',messageType:'m1_sdk_controller/msg/FaultInfo'}).subscribe(msg=>{
+      const fl=document.getElementById('fault-list'),lc={0:'secondary',1:'warning',2:'danger'},ln={0:'信息',1:'警告',2:'严重'};
+      const entry=`<div class="small py-0 border-bottom border-secondary-subtle" style="font-size:var(--fs-xs)"><span class="badge bg-${lc[msg.level]||'secondary'} me-1">${ln[msg.level]||msg.level}</span><code class="text-medium-emphasis">[${msg.code}]</code> ${msg.message||'未知'}</div>`;
+      if(fl.querySelector('.py-1')&&fl.querySelector('.py-1').textContent==='无故障')fl.innerHTML=entry;
+      else{fl.insertAdjacentHTML('afterbegin',entry);if(fl.children.length>20)fl.lastElementChild.remove();}
+    });
+  }
+
+  function subscribeMCSensor(){
+    new ROSLIB.Topic({ros,name:'/mc_data',messageType:'m1_sdk_controller/msg/McData'}).subscribe(msg=>{
+      const vx=msg.v_body[0]!=null?msg.v_body[0].toFixed(2):'--',vy=msg.v_body[1]!=null?msg.v_body[1].toFixed(2):'--',wz=msg.omega_body[2]!=null?msg.omega_body[2].toFixed(2):'--';
+      document.getElementById('real-vel').textContent=`速度: 前${vx} 横${vy} 转${wz}`;
+      const q=msg.quat,roll=Math.atan2(2*(q[0]*q[1]+q[2]*q[3]),1-2*(q[1]*q[1]+q[2]*q[2])),
+        pitch=Math.asin(Math.max(-1,Math.min(1,2*(q[0]*q[2]-q[3]*q[1])))),
+        yaw=Math.atan2(2*(q[0]*q[3]+q[1]*q[2]),1-2*(q[2]*q[2]+q[3]*q[3])),td=r=>(r*180/Math.PI).toFixed(1);
+      document.getElementById('real-att').textContent=`姿态: R${td(roll)}° P${td(pitch)}° Y${td(yaw)}°`;
+    });
+  }
+
+  function subscribeLuxSensor(){
+    new ROSLIB.Topic({ros,name:'/lux_data',messageType:'m1_sdk_controller/msg/LuxData'}).subscribe(msg=>{
+      document.getElementById('st-lux').textContent=`${msg.lux!=null?msg.lux.toFixed(0):'--'} lux`;
+    });
+  }
+
+  function subscribeGPS(){
+    new ROSLIB.Topic({ros,name:'/gps/fix',messageType:'sensor_msgs/NavSatFix'}).subscribe(msg=>{
+      if(msg.latitude==null||msg.longitude==null)return;
+      const lng=msg.longitude, lat=msg.latitude;
+      updateRobotGPS(lng, lat, null);
+      document.getElementById('map-coords').textContent=
+        `${lat.toFixed(7)}, ${lng.toFixed(7)} ±${Math.sqrt(msg.position_covariance[0]).toFixed(1)}m`;
+    });
+  }
+
+  function ctrlAPI(path){fetch(CTRL_HOST+path).then(r=>r.json()).then(d=>updateProcStatus(d)).catch(e=>console.error('ctrlAPI error:',e));}
+  function updateProcStatus(data){
+    if(!data)return;
+    const rb=data.rosbridge?.running||false,ct=data.controller?.running||false,wb=data.webui?.running||false;
+    document.getElementById('proc-rosbridge').textContent=`rosbridge: ${rb?'✅':'❌'}`;
+    document.getElementById('proc-controller').textContent=`controller: ${ct?'✅':'❌'}`;
+    const all=rb&&ct&&wb,badge=document.getElementById('proc-status-badge');
+    badge.textContent=all?'全部运行':(rb||ct||wb)?'部分运行':'已停止';
+    badge.style.background=all?'var(--m1-success)':(rb||ct||wb)?'var(--m1-warning)':'var(--m1-danger)';
+  }
+  setInterval(()=>ctrlAPI('/status'),5000);ctrlAPI('/status');
+  connectROS();
+
+  // ═══ 手柄控制 ═══
+  // 轴1: 前后 (前进=-1, 后退=+1)  |  轴2: 转向 (左=-1, 右=+1)  |  轴0: 横移 (左=-1, 右=+1)
+  // B0=暂停  B1=急停  B2=前灯  B3=后灯
+  let gpActive=false, gpInit=false, gpLastState=null, gpPrevBtns=[], gpDead=0.08;
+  function pollGamepad(){
+    const gps=navigator.getGamepads(); let g=null;
+    for(const x of gps){if(x){g=x;break;}}
+    const stEl=document.getElementById('gp-status');
+    if(!g){
+      if(gpInit){stEl.textContent='手柄已断开';document.getElementById('gp-buttons').innerHTML='<span class="text-medium-emphasis" style="font-size:var(--fs-xs)">等待手柄...</span>';document.getElementById('gp-axes').innerHTML='';gpInit=false;}
+      if(gpActive){setVel(0,0,0);gpActive=false;}
+      requestAnimationFrame(pollGamepad);return;
+    }
+    if(!gpInit){
+      stEl.textContent=`已连接: ${g.id}`;
+      let bh='';for(let i=0;i<g.buttons.length;i++)bh+=`<div class="gp-btn" id="gpb-${i}">B${i}</div>`;
+      document.getElementById('gp-buttons').innerHTML=bh;
+      let ah='';const alabels=['横移(LR)','前后(FB)','转向(LR)'];
+      for(let i=0;i<g.axes.length;i++)ah+=`<div class="col-6 col-sm-3"><span class="opacity-50">${alabels[i]||'轴'+i}</span><div class="gp-axis-bar"><div class="gp-axis-fill" id="gpa-${i}" style="width:50%"></div></div><span class="opacity-30" id="gpat-${i}" style="font-size:.5rem">0.00</span></div>`;
+      document.getElementById('gp-axes').innerHTML=ah;gpInit=true;
+    }
+
+    // ── 轴 → 速度 (轴值直接作为百分比，跳过速度条) ──
+    const dz=gpDead;
+    const a0=Math.abs(g.axes[0]||0)>dz?g.axes[0]:0;  // 横移
+    const a1=Math.abs(g.axes[1]||0)>dz?g.axes[1]:0;  // 前后
+    const a2=Math.abs(g.axes[2]||0)>dz?g.axes[2]:0;  // 转向
+    if(a0||a1||a2){
+      gpActive=true;
+      document.getElementById('gp-ind').classList.remove('d-none');
+      // 轴值 × 速度条上限
+      setVel(-a0 * linPct, -a1 * linPct, -a2 * angPct);
+    }else if(gpActive){
+      setVel(0,0,0); gpActive=false;
+      document.getElementById('gp-ind').classList.add('d-none');
+    }
+
+    // ── 按钮 (仅按下沿触发) ──
+    const btn0=!!(g.buttons[0]&&g.buttons[0].pressed);
+    const btn1=!!(g.buttons[1]&&g.buttons[1].pressed);
+    const btn2=!!(g.buttons[2]&&g.buttons[2].pressed);
+    const btn3=!!(g.buttons[3]&&g.buttons[3].pressed);
+    if(btn0&&!gpPrevBtns[0]) setVel(0,0,0);
+    if(btn1&&!gpPrevBtns[1]) callSrv('/emergency_stop');
+    if(btn2&&!gpPrevBtns[2]) toggleLight('front');
+    if(btn3&&!gpPrevBtns[3]) toggleLight('back');
+    gpPrevBtns=[btn0,btn1,btn2,btn3];
+
+    // ── UI 刷新 ──
+    const cur=g.buttons.map(b=>b.pressed?1:0).join('')+'|'+g.axes.map(a=>a.toFixed(2)).join('');
+    if(cur!==gpLastState){
+      gpLastState=cur;
+      for(let i=0;i<g.buttons.length;i++){const el=document.getElementById(`gpb-${i}`);if(el){const p=g.buttons[i].pressed;el.classList.toggle('on',p);el.textContent=`B${i}${g.buttons[i].value>.1?' '+g.buttons[i].value.toFixed(1):''}`;}}
+      for(let i=0;i<g.axes.length;i++){const el=document.getElementById(`gpa-${i}`);if(el){el.style.width=`${(g.axes[i]+1)/2*100}%`;}const tel=document.getElementById(`gpat-${i}`);if(tel)tel.textContent=g.axes[i].toFixed(3);}
+    }
+    requestAnimationFrame(pollGamepad);
+  }
+  pollGamepad();
+
+  function switchTab(name){
+    document.querySelectorAll('.tab-page').forEach(p=>p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    const tp=document.getElementById('tab-'+name);if(tp)tp.classList.add('active');
+    const btns=document.querySelectorAll('.tab-btn');
+    if(name==='dashboard'&&btns[0])btns[0].classList.add('active');
+    if(name==='map'&&btns[1])btns[1].classList.add('active');
+    if(name==='map'&&!window._mapInit)initAmap();
+  }
+
+  let amap=null,robotMarker=null,waypointMarkers=[],routePolyline=null,gpsCenterMode=true,currentLayer=0;window._mapInit=false;
+  let gpsPathPoints=[],gpsPathLine=null,gpsRecording=true,lastPathPoint=null;
+  const PATH_MIN_DIST=1.5; // 最小记录间距(米)，避免原地漂移堆积
+
+  function initAmap(){window._mapInit=true;const loading=document.getElementById('map-loading'),container=document.getElementById('amap-container');
+    const script=document.createElement('script');script.src='https://webapi.amap.com/maps?v=2.0&key=190ffcf80f0211e860fdda45f03405da&plugin=AMap.Scale,AMap.ToolBar,AMap.Geocoder,AMap.AutoComplete,AMap.PlaceSearch,AMap.Driving';
+    script.onload=()=>{if(!AMap){loading.textContent='地图加载失败';return;}
+      amap=new AMap.Map('amap-container',{zoom:15,center:[116.397428,39.90923],layers:[new AMap.TileLayer()],viewMode:'3D'});
+      amap.addControl(new AMap.Scale());amap.addControl(new AMap.ToolBar({position:'LT'}));
+      amap.on('click',e=>addWaypoint(e.lnglat.getLng(),e.lnglat.getLat()));
+      amap.on('moveend',()=>{const c=amap.getCenter();document.getElementById('map-center').textContent=`${c.getLng().toFixed(6)}, ${c.getLat().toFixed(6)}`;document.getElementById('map-zoom').textContent=amap.getZoom();});
+      const c=amap.getCenter();document.getElementById('map-center').textContent=`${c.getLng().toFixed(6)}, ${c.getLat().toFixed(6)}`;document.getElementById('map-zoom').textContent=amap.getZoom();
+      container.style.display='block';loading.style.display='none';document.getElementById('map-coords').style.display='block';
+      loadSavedPath();
+      };
+    script.onerror=()=>{loading.innerHTML='地图加载失败<br><small>请检查网络</small>';};document.head.appendChild(script);
+  }
+  function addWaypoint(lng,lat){if(!amap)return;const m=new AMap.Marker({position:[lng,lat],label:{content:`${waypointMarkers.length+1}`,offset:new AMap.Pixel(0,-20)}});amap.add(m);waypointMarkers.push({lng,lat,marker:m});updateWaypointList();}
+  function addWaypointAtCenter(){if(!amap)return;const c=amap.getCenter();addWaypoint(c.getLng(),c.getLat());}
+  function clearWaypoints(){if(!amap)return;waypointMarkers.forEach(w=>amap.remove(w.marker));waypointMarkers=[];if(routePolyline){amap.remove(routePolyline);routePolyline=null;}updateWaypointList();}
+  function updateWaypointList(){const list=document.getElementById('waypoint-list');if(waypointMarkers.length===0){list.innerHTML='<div class="text-medium-emphasis text-center py-3" style="font-size:var(--fs-sm)">点击地图或 📍 添加途经点</div>';return;}list.innerHTML=waypointMarkers.map((w,i)=>`<div class="waypoint-item"><span><strong>#${i+1}</strong> <span class="coord">${w.lng.toFixed(5)}, ${w.lat.toFixed(5)}</span></span><button class="btn btn-outline-danger btn-sm" onclick="removeWaypoint(${i})" style="padding:0 6px;">×</button></div>`).join('');}
+  function removeWaypoint(i){if(!amap)return;amap.remove(waypointMarkers[i].marker);waypointMarkers.splice(i,1);waypointMarkers.forEach((w,j)=>w.marker.setLabel({content:`${j+1}`,offset:new AMap.Pixel(0,-20)}));if(routePolyline){amap.remove(routePolyline);routePolyline=null;}updateWaypointList();}
+  function toggleRoute(){if(!amap||waypointMarkers.length<2){alert('至少需要 2 个途经点');return;}if(routePolyline){amap.remove(routePolyline);routePolyline=null;return;}const path=waypointMarkers.map(w=>[w.lng,w.lat]);routePolyline=new AMap.Polyline({path,strokeColor:'#3b82f6',strokeWeight:4,strokeOpacity:.8,strokeStyle:'dashed'});amap.add(routePolyline);amap.setFitView([routePolyline]);}
+  function mapSetLayer(type){if(!amap)return;currentLayer=type;amap.setLayers(type===0?[new AMap.TileLayer()]:[new AMap.TileLayer.Satellite()]);}
+  function toggleGPSCenter(){gpsCenterMode=!gpsCenterMode;const btn=document.getElementById('btn-gps-center');btn.textContent=`GPS居中:${gpsCenterMode?'开':'关'}`;btn.className=`btn btn-sm ${gpsCenterMode?'btn-warning':'btn-outline-warning'}`;}
+  function updateRobotGPS(lng,lat,heading){if(!amap)return;document.getElementById('gps-status').textContent=`${lng.toFixed(6)}, ${lat.toFixed(6)}${heading!=null?' '+heading.toFixed(1)+'°':''}`;if(!robotMarker){robotMarker=new AMap.Marker({position:[lng,lat],icon:new AMap.Icon({size:new AMap.Size(32,32),image:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3b82f6" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5" fill="#fff"/></svg>'),imageSize:new AMap.Size(32,32)}),zIndex:999});amap.add(robotMarker);}robotMarker.setPosition([lng,lat]);if(heading!=null)robotMarker.setAngle(heading);if(gpsCenterMode)amap.setCenter([lng,lat]);}
+  </script>
+</body>
+</html>
