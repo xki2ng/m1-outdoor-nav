@@ -65,3 +65,4 @@ coreui-webui/
 # Fast-LIO test scripts
 start_fastlio_test.sh
 scripts/start_fastlio.sh
+test_sdk_safe.sh

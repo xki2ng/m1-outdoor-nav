@@ -237,7 +237,7 @@ NX计算板: sixents_gps_driver (domain 66, Zenoh)
 
 ## 相关链接
 
-- M1 SDK: https://github.com/xki2ng/genisom_robot_sdk
+- M1 SDK: https://github.com/zsibot/genisom_robot_sdk
 - FAST-LIO: https://github.com/OmerMersin/FAST_LIO_GPU
 - CoreUI: https://coreui.io
 
