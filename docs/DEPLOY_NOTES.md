@@ -91,8 +91,7 @@ sudo timedatectl set-ntp true
 1. `m1_full_controller` — C++ 主控制器
 2. `rosbridge_websocket` — :9090
 3. `rtk_tcp_receiver_jetson` — RTK 接收
-4. `gpsd_ros2_bridge` — GPSD 桥接
-5. `foxglove_bridge` — :8765 (可选)
+4. `foxglove_bridge` — :8765 (可选)
 
 ### systemd 用户服务
 ```bash

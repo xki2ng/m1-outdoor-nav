@@ -15,7 +15,6 @@
 │  │   └── 安全防护 (急停/状态转换保护)                                     │
 │  ├── rosbridge_websocket (:9090) → WebUI 实时通信                        │
 │  ├── rtk_tcp_receiver_jetson (:9999) ← NX计算板 RTK 六分云差分           │
-│  ├── gpsd_ros2_bridge (SSH隧道 → 机器人GPSD串口)                          │
 │  ├── zenoh_lidar_bridge (Zenoh → ROS2 双Ariy96 LiDAR)                    │
 │  └── foxglove_bridge (:8765) → Foxglove 3D可视化                         │
 │                                                                          │
@@ -41,7 +40,7 @@
 │  genisom_robot_sdk v0.1.1                                                │
 │  ├── 运动控制 (速度/姿态/步态)                                             │
 │  ├── 双 Livox Ariy96 LiDAR (Zenoh 192.168.144.144:8081)                  │
-│  └── GPSD 串口 (/dev/ttyS4, 115200)                                      │
+│  └── LiDAR Zenoh 服务                                                    │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
