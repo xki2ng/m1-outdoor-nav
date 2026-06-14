@@ -459,6 +459,20 @@
                   <div>机器人位置: <span id="gps-status">等待 GPS...</span></div>
                   <div class="mt-1">地图中心: <span id="map-center" class="font-monospace">--</span></div>
                   <div class="mt-1">缩放: <span id="map-zoom">--</span></div>
+                <div class="mt-1">轨迹点: <span id="path-count">0</span> <button class="btn btn-outline-danger btn-sm" onclick="clearPath()" style="font-size:.6rem;padding:0 4px">清空</button></div>
+                </div>
+                <hr>
+                <div style="font-size:var(--fs-xs)" id="rtk-info-panel">
+                  <div class="text-muted mb-1">📡 RTK 状态</div>
+                  <table class="table table-sm table-borderless mb-0" style="--cui-table-color:rgba(255,255,255,.7);font-size:var(--fs-xs)">
+                    <tr><td style="opacity:.5;width:40%">定位类型</td><td><span id="rtk-pos-type">--</span></td></tr>
+                    <tr><td style="opacity:.5">卫星(跟踪/解算)</td><td><span id="rtk-svs">--</span></td></tr>
+                    <tr><td style="opacity:.5">差分龄期</td><td><span id="rtk-diff-age">--</span></td></tr>
+                    <tr><td style="opacity:.5">水平精度</td><td><span id="rtk-h-std">--</span></td></tr>
+                    <tr><td style="opacity:.5">高程精度</td><td><span id="rtk-v-std">--</span></td></tr>
+                    <tr><td style="opacity:.5">水平速度</td><td><span id="rtk-hor-spd">--</span></td></tr>
+                    <tr><td style="opacity:.5">航向角</td><td><span id="rtk-hdg">--</span></td></tr>
+                  </table>
                 </div>
               </div>
             </div>
@@ -665,6 +679,23 @@
       document.getElementById('map-coords').textContent=
         `${lat.toFixed(7)}, ${lng.toFixed(7)} ±${Math.sqrt(msg.position_covariance[0]).toFixed(1)}m`;
     });
+    // ── RTK 详细数据 ──
+    new ROSLIB.Topic({ros,name:'/gps/rtk_info',messageType:'std_msgs/String'}).subscribe(msg=>{
+      try{
+        const d=JSON.parse(msg.data);
+        const ptEl=document.getElementById('rtk-pos-type');
+        ptEl.textContent=d.pos_type_name||d.pos_type;
+        const pt=d.pos_type;
+        ptEl.style.color=pt>=34?'#22c55e':pt>=4?'#f59e0b':pt>=1?'#3b82f6':'rgba(255,255,255,.3)';
+        document.getElementById('rtk-svs').textContent=`${d.svs_num||0}/${d.soln_svs_num||0}`;
+        document.getElementById('rtk-diff-age').textContent=`${d.diff_age_s||0}s`;
+        const hstd=Math.max(d.lat_std||0,d.lon_std||0).toFixed(2);
+        document.getElementById('rtk-h-std').textContent=`±${hstd}m`;
+        document.getElementById('rtk-v-std').textContent=`±${(d.hgt_std||0).toFixed(2)}m`;
+        document.getElementById('rtk-hor-spd').textContent=`${(d.hor_spd||0).toFixed(2)} m/s`;
+        document.getElementById('rtk-hdg').textContent=d.heading_deg!=null?`${d.heading_deg.toFixed(1)}°`:'--';
+      }catch(e){}
+    });
   }
 
   function ctrlAPI(path){fetch(CTRL_HOST+path).then(r=>r.json()).then(d=>updateProcStatus(d)).catch(e=>console.error('ctrlAPI error:',e));}
@@ -751,7 +782,7 @@
 
   let amap=null,robotMarker=null,waypointMarkers=[],routePolyline=null,gpsCenterMode=true,currentLayer=0;window._mapInit=false;
   let gpsPathPoints=[],gpsPathLine=null,gpsRecording=true,lastPathPoint=null;
-  const PATH_MIN_DIST=1.5; // 最小记录间距(米)，避免原地漂移堆积
+  const PATH_MIN_DIST=0.5; // 最小记录间距(米)，避免原地漂移堆积
 
   function initAmap(){window._mapInit=true;const loading=document.getElementById('map-loading'),container=document.getElementById('amap-container');
     const script=document.createElement('script');script.src='https://webapi.amap.com/maps?v=2.0&key=190ffcf80f0211e860fdda45f03405da&plugin=AMap.Scale,AMap.ToolBar,AMap.Geocoder,AMap.AutoComplete,AMap.PlaceSearch,AMap.Driving';
@@ -774,7 +805,67 @@
   function toggleRoute(){if(!amap||waypointMarkers.length<2){alert('至少需要 2 个途经点');return;}if(routePolyline){amap.remove(routePolyline);routePolyline=null;return;}const path=waypointMarkers.map(w=>[w.lng,w.lat]);routePolyline=new AMap.Polyline({path,strokeColor:'#3b82f6',strokeWeight:4,strokeOpacity:.8,strokeStyle:'dashed'});amap.add(routePolyline);amap.setFitView([routePolyline]);}
   function mapSetLayer(type){if(!amap)return;currentLayer=type;amap.setLayers(type===0?[new AMap.TileLayer()]:[new AMap.TileLayer.Satellite()]);}
   function toggleGPSCenter(){gpsCenterMode=!gpsCenterMode;const btn=document.getElementById('btn-gps-center');btn.textContent=`GPS居中:${gpsCenterMode?'开':'关'}`;btn.className=`btn btn-sm ${gpsCenterMode?'btn-warning':'btn-outline-warning'}`;}
-  function updateRobotGPS(lng,lat,heading){if(!amap)return;document.getElementById('gps-status').textContent=`${lng.toFixed(6)}, ${lat.toFixed(6)}${heading!=null?' '+heading.toFixed(1)+'°':''}`;if(!robotMarker){robotMarker=new AMap.Marker({position:[lng,lat],icon:new AMap.Icon({size:new AMap.Size(32,32),image:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3b82f6" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5" fill="#fff"/></svg>'),imageSize:new AMap.Size(32,32)}),zIndex:999});amap.add(robotMarker);}robotMarker.setPosition([lng,lat]);if(heading!=null)robotMarker.setAngle(heading);if(gpsCenterMode)amap.setCenter([lng,lat]);}
-  </script>
+  function updateRobotGPS(lng,lat,heading){if(!amap)return;document.getElementById('gps-status').textContent=`${lng.toFixed(6)}, ${lat.toFixed(6)}${heading!=null?' '+heading.toFixed(1)+'°':''}`;if(!robotMarker){robotMarker=new AMap.Marker({position:[lng,lat],icon:new AMap.Icon({size:new AMap.Size(32,32),image:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3b82f6" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5" fill="#fff"/></svg>'),imageSize:new AMap.Size(32,32)}),zIndex:999});amap.add(robotMarker);}robotMarker.setPosition([lng,lat]);if(heading!=null)robotMarker.setAngle(heading);if(gpsCenterMode)amap.setCenter([lng,lat]);
+  // ── 路径记录 ──
+  if(gpsRecording){
+    if(lastPathPoint){
+      const d=getDistance(lastPathPoint.lng,lastPathPoint.lat,lng,lat);
+      if(d<PATH_MIN_DIST)return;
+    }
+    const pt={lng,lat,time:Date.now()};
+    gpsPathPoints.push(pt);lastPathPoint=pt;
+    updatePathLine();savePath();
+    const pc=document.getElementById('path-count');if(pc)pc.textContent=gpsPathPoints.length;
+  }
+}
+  
+
+// ── 路径管理 ──
+function getDistance(lng1,lat1,lng2,lat2){
+  const R=6371000,dLat=(lat2-lat1)*Math.PI/180,dLng=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function updatePathLine(){
+  if(!amap)return;
+  if(gpsPathLine)amap.remove(gpsPathLine);
+  if(gpsPathPoints.length<2)return;
+  const path=gpsPathPoints.map(p=>[p.lng,p.lat]);
+  gpsPathLine=new AMap.Polyline({path,strokeColor:'#22c55e',strokeWeight:3,strokeOpacity:.7});
+  amap.add(gpsPathLine);
+}
+function savePath(){
+  try{localStorage.setItem('m1_gps_path',JSON.stringify(gpsPathPoints));}catch(e){}
+}
+function loadSavedPath(){
+  try{
+    const raw=localStorage.getItem('m1_gps_path');
+    if(raw){gpsPathPoints=JSON.parse(raw);if(gpsPathPoints.length>0)lastPathPoint=gpsPathPoints[gpsPathPoints.length-1];updatePathLine();const pc=document.getElementById('path-count');if(pc)pc.textContent=gpsPathPoints.length;}
+  }catch(e){}
+}
+function toggleRecording(){
+  gpsRecording=!gpsRecording;
+  const btn=document.getElementById('btn-record-path');
+  btn.textContent='记录:'+(gpsRecording?'开':'关');
+  btn.className='btn btn-sm '+(gpsRecording?'btn-success':'btn-outline-secondary');
+}
+function exportPath(){
+  if(gpsPathPoints.length===0){alert('没有路径数据');return;}
+  const lines=gpsPathPoints.map(p=>new Date(p.time).toISOString()+','+p.lng.toFixed(8)+','+p.lat.toFixed(8));
+  const csv='time,lng,lat\n'+lines.join('\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='m1_path_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();URL.revokeObjectURL(a.href);
+}
+function clearPath(){
+  if(!confirm('清除所有已记录的路径？'))return;
+  gpsPathPoints=[];lastPathPoint=null;
+  if(gpsPathLine){amap.remove(gpsPathLine);gpsPathLine=null;}
+  localStorage.removeItem('m1_gps_path');
+  const pc=document.getElementById('path-count');if(pc)pc.textContent='0';
+}
+
+</script>
 </body>
 </html>

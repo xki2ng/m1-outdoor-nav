@@ -30,10 +30,13 @@ Thumbs.db
 
 # Temporary/test files
 full_control.html
-index.html
+/index.html
 test_keys.html
 test_direct_control.py
 monitor_control.py
+*.backup
+*.bak
+*.bak2
 
 # Doc drafts (keep only README.md and key docs)
 DAILY_SUMMARY.md
