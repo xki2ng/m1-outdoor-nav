@@ -8,6 +8,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "std_srvs/srv/set_bool.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "m1_sdk_controller/srv/set_mode.hpp"
 #include "m1_sdk_controller/srv/set_speed.hpp"
 #include "m1_sdk_controller/srv/control_head.hpp"
@@ -81,6 +82,8 @@ public:
         "/robot_state", 10);
     fault_pub_ = create_publisher<m1_sdk_controller::msg::FaultInfo>(
         "/faults", 10);
+    fault_snapshot_pub_ = create_publisher<std_msgs::msg::String>(
+        "/faults_snapshot", 10);
     // BEST_EFFORT QoS to match rosbridge subscription (default RELIABLE won't deliver)
     auto sensor_qos = rclcpp::QoS(10).best_effort();
     lux_pub_ = create_publisher<m1_sdk_controller::msg::LuxData>(
@@ -115,6 +118,16 @@ public:
         [this](){ vx_=vy_=wz_=0; client_->SoftEmergencyStop(true,5000); });
     add_trigger("/release_emergency",
         [this](){ client_->SoftEmergencyStop(false,5000); });
+    add_trigger("/reset_faults",
+        [this](){
+          // 三步重置：解除急停 → 释放控制权 → 重夺控制权
+          client_->SoftEmergencyStop(false, 3000);
+          std::this_thread::sleep_for(300ms);
+          client_->ReleaseControl(3000);
+          std::this_thread::sleep_for(500ms);
+          client_->TakeControl(3000);
+          RCLCPP_INFO(get_logger(), "故障重置完成");
+        });
 
     // 速度档位
     add_trigger("/set_speed_low",  [this](){ client_->SetSpeed(1,5000); });
@@ -203,6 +216,18 @@ public:
       state_pub_->publish(latest_);
     });
 
+    // 故障快照定时发布 (2s 间隔, 5s 无回调则清空)
+    last_fault_time_ = now();
+    fault_snapshot_timer_ = create_wall_timer(2s, [this]() {
+      std::lock_guard<std::mutex> lk(fault_mutex_);
+      auto m = std_msgs::msg::String();
+      if ((now() - last_fault_time_).seconds() > 5.0)
+        m.data = "[]";
+      else
+        m.data = last_fault_json_;
+      fault_snapshot_pub_->publish(m);
+    });
+
     RCLCPP_INFO(get_logger(), "就绪 — 30+ 服务, cmd_vel, state/fault topic");
   }
 
@@ -257,6 +282,21 @@ public:
   }
 
   void OnFaultData(const sdk::FaultDatas& data) override {
+    // 构建 JSON 快照并缓存（定时器持续发布）
+    {
+      std::lock_guard<std::mutex> lk(fault_mutex_);
+      last_fault_time_ = now();
+      std::string json = "[";
+      for (size_t i = 0; i < data.size(); i++) {
+        if (i > 0) json += ",";
+        json += "{\"code\":" + std::to_string(static_cast<int>(data[i].code)) +
+                ",\"level\":" + std::to_string(static_cast<int>(data[i].level)) +
+                ",\"message\":\"" + data[i].message + "\"}";
+      }
+      json += "]";
+      last_fault_json_ = json;
+    }
+    // 同步发布单独消息 (保持 /faults 兼容)
     for (auto& f : data) {
       auto m = m1_sdk_controller::msg::FaultInfo();
       m.code = (int)f.code; m.level = (int)f.level; m.message = f.message;
@@ -343,14 +383,20 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub_;
   rclcpp::Publisher<m1_sdk_controller::msg::RobotState>::SharedPtr state_pub_;
   rclcpp::Publisher<m1_sdk_controller::msg::FaultInfo>::SharedPtr fault_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr fault_snapshot_pub_;
   rclcpp::Publisher<m1_sdk_controller::msg::LuxData>::SharedPtr lux_pub_;
   rclcpp::Publisher<m1_sdk_controller::msg::McData>::SharedPtr mc_pub_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_state_pub_;
-  rclcpp::TimerBase::SharedPtr move_timer_, state_timer_;
+  rclcpp::TimerBase::SharedPtr move_timer_, state_timer_, fault_snapshot_timer_;
   rclcpp::Service<SrvControlHead>::SharedPtr srv_head_;
   rclcpp::Service<SrvSetStance>::SharedPtr srv_stance_;
   rclcpp::Service<SrvSetImu>::SharedPtr srv_imu_;
   rclcpp::Service<SrvCamera>::SharedPtr srv_camera_;
+
+  // 故障快照状态
+  std::string last_fault_json_ = "[]";
+  rclcpp::Time last_fault_time_;
+  std::mutex fault_mutex_;
 
   // 存储 Trigger/SetBool 服务指针，防止被回收
   std::vector<rclcpp::Service<Trigger>::SharedPtr> trigger_services_;

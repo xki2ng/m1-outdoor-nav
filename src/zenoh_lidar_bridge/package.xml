@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>zenoh_lidar_bridge</name>
+  <version>0.3.0</version>
+  <description>Minimal C++ Zenoh→ROS2 bridge for Airy96 LiDAR with field-preserving voxel downsampling</description>
+  <maintainer email="user@m1.local">M1 Developer</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>zenoh_cpp_vendor</depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

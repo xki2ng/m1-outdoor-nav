@@ -5,6 +5,41 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 
 WORKSPACE = "/home/nvidia/m1_outdoor_nav"
 
+FASTLIO_CONFIG = "/home/nvidia/m1_ws/install/fast_lio/share/fast_lio/config/m1_airy96.yaml"
+FASTLIO_START_CMD = (
+    "source /opt/ros/humble/setup.bash && "
+    "source /home/nvidia/m1_ws/install/setup.bash && "
+    "exec ros2 run fast_lio fastlio_mapping "
+    f"--ros-args --params-file {FASTLIO_CONFIG}"
+)
+FASTLIO_TOPIC = "/Odometry"
+FASTLIO_KILL = ["fastlio_mapping", "ros2 run fast_lio"]
+
+NVBLOX_CONFIG = "/home/nvidia/m1_ws/src/nvblox_fastlio_bridge/config/m1_airy96_nvblox.yaml"
+NVBLOX_START_CMD = (
+    "source /opt/ros/humble/setup.bash && "
+    "source /home/nvidia/m1_ws/install/setup.bash && "
+    "exec ros2 run nvblox_fastlio_bridge nvblox_fastlio_node "
+    f"--ros-args --params-file {NVBLOX_CONFIG}"
+)
+NVBLOX_TOPIC = "/nvblox/mesh"
+NVBLOX_KILL = ["nvblox_fastlio_node", "ros2 run nvblox"]
+
+STATIC_TF_CMD = (
+    "source /opt/ros/humble/setup.bash && "
+    "exec ros2 run tf2_ros static_transform_publisher "
+    "0 0 0 0 0.7071 0 0.7071 body rslidar_head"
+)
+ZENOH_BRIDGE_CMD = (
+    f"cd {WORKSPACE} && "
+    "exec /usr/bin/python3.10 scripts/zenoh_lidar_bridge.py"
+)
+FOXGLOVE_CMD = (
+    "source /opt/ros/humble/setup.bash && "
+    f"source /home/nvidia/m1_ws/install/setup.bash && "
+    "exec ros2 run foxglove_bridge foxglove_bridge --ros-args -p port:=8765"
+)
+
 SERVICES = {
     "webui": {
         "name": "webui",
@@ -59,6 +94,48 @@ SERVICES = {
         "pgrep": "rtk_tcp_receiver_jetson.py",
         "wait": 4,
     },
+    "fastlio": {
+        "name": "FAST-LIO",
+        "port": None,
+        "kill": FASTLIO_KILL,
+        "start": FASTLIO_START_CMD,
+        "pgrep": "fastlio_mapping",
+        "wait": 15,
+        "depends_on": "zenoh_bridge",
+    },
+    "nvblox": {
+        "name": "nvblox",
+        "port": None,
+        "kill": NVBLOX_KILL,
+        "start": NVBLOX_START_CMD,
+        "pgrep": "nvblox_fastlio_node",
+        "wait": 8,
+        "depends_on": "fastlio",
+    },
+    "static_tf": {
+        "name": "static_tf",
+        "port": None,
+        "kill": ["static_transform_publisher.*body.*rslidar"],
+        "start": STATIC_TF_CMD,
+        "pgrep": "static_transform_publisher",
+        "wait": 2,
+    },
+    "zenoh_bridge": {
+        "name": "Zenoh桥接",
+        "port": None,
+        "kill": ["zenoh_lidar_bridge.py"],
+        "start": ZENOH_BRIDGE_CMD,
+        "pgrep": "zenoh_lidar_bridge.py",
+        "wait": 10,
+        "depends_on": "static_tf",
+    },
+    "foxglove_bridge": {
+        "name": "Foxglove",
+        "port": 8765,
+        "kill": ["foxglove_bridge"],
+        "start": FOXGLOVE_CMD,
+        "wait": 3,
+    },
 }
 
 # ── Port helpers ──────────────────────────────────────────
@@ -82,13 +159,53 @@ def wait_port(port, expect_open, max_wait=8, interval=0.5):
 
 # ── Process helpers ───────────────────────────────────────
 def process_running(pattern):
-    """Return True if any process matches the pattern (comm or full cmdline)."""
-    # pgrep matches comm (truncated to 15 chars in /proc/PID/comm)
-    if os.system(f"/usr/bin/pgrep -x '{pattern}' > /dev/null 2>&1") == 0:
-        return True
+    """Return True if any OTHER process matches the pattern (comm or full cmdline).
+    
+    Uses subprocess (not os.system) so we can exclude our own pgrep child from matches.
+    """
+    our_pid = os.getpid()
+    
+    # pgrep -x: exact comm match (truncated to 15 chars in /proc/PID/comm)
+    try:
+        out = subprocess.check_output(
+            ["/usr/bin/pgrep", "-x", pattern], text=True, timeout=2
+        ).strip()
+        if out:
+            pids = set(out.split())
+            if any(p != str(our_pid) for p in pids):
+                return True
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
+        pass
+    
     # Fallback: full cmdline for Python scripts whose comm is just 'python3'
-    # Use -f for cmdline match, with word boundary to avoid partial matches
-    return os.system(f"/usr/bin/pgrep -f '{pattern}' > /dev/null 2>&1") == 0
+    # Exclude: ourselves, pgrep/grep wrappers, and hermes snap wrappers
+    try:
+        out = subprocess.check_output(
+            ["/usr/bin/pgrep", "-f", pattern], text=True, timeout=2
+        ).strip()
+        if out:
+            # Filter: exclude our own PID, pgrep child, and shell wrappers
+            # pgrep -f will match the shell running 'pgrep -f pattern', so exclude
+            # PIDs whose cmdline contains 'pgrep'
+            raw = subprocess.check_output(
+                ["ps", "-o", "pid=,args=", "-p", out.replace("\n", ",")], text=True, timeout=2
+            )
+            for line in raw.strip().split("\n"):
+                if not line.strip():
+                    continue
+                parts = line.split(None, 1)
+                if len(parts) < 2:
+                    continue
+                pid, args = parts
+                if pid == str(our_pid):
+                    continue
+                if "pgrep" in args or "hermes-snap" in args:
+                    continue
+                return True
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
+        pass
+    
+    return False
 
 def topic_has_publisher(topic_name):
     """Return True if a ROS2 topic has at least 1 publisher."""
@@ -103,20 +220,38 @@ def topic_has_publisher(topic_name):
         return False
 
 def kill_service(cfg):
-    """Kill ALL matching processes. Returns True if nothing left alive."""
+    """Kill ALL matching processes in parallel. Returns True if nothing left alive."""
+    commands = []
+
+    # Port kill (once, not per pattern)
+    if cfg.get("port"):
+        commands.append(f"fuser -k -9 {cfg['port']}/tcp 2>/dev/null")
+
+    # Collect all kill commands for every pattern
     for pat in cfg.get("kill", []):
+        commands.append(f"/usr/bin/pkill -9 -f '{pat}' 2>/dev/null")
+        commands.append(f"/usr/bin/killall -9 '{pat}' 2>/dev/null")
+        commands.append(f"/usr/bin/pkill -9 -f 'ros2 run.*{pat}' 2>/dev/null")
+
+    # Fire all in parallel
+    procs = []
+    for cmd in commands:
         try:
-            # Kill anything on the port first
-            if cfg.get("port"):
-                os.system(f"fuser -k -9 {cfg['port']}/tcp 2>/dev/null")
-            # Kill by process name — try multiple methods for reliability
-            os.system(f"/usr/bin/pkill -9 -f '{pat}' 2>/dev/null")
-            os.system(f"/usr/bin/killall -9 '{pat}' 2>/dev/null")
-            # Also kill any bash shells running this pattern
-            os.system(f"/usr/bin/pkill -9 -f 'ros2 run.*{pat}' 2>/dev/null")
+            p = subprocess.Popen(cmd, shell=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            procs.append(p)
         except Exception:
             pass
-    time.sleep(1.5)
+
+    # Wait for all with short timeout
+    for p in procs:
+        try:
+            p.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+    time.sleep(0.3)  # SIGKILL takes effect near-instantly
     return not is_running(cfg)
 
 def is_running(cfg):
@@ -126,6 +261,7 @@ def is_running(cfg):
     elif cfg.get("topic"):
         return topic_has_publisher(cfg["topic"])
     elif cfg.get("pgrep"):
+        # Exclude our own control_server curl caller from matches
         return process_running(cfg["pgrep"])
     return False
 
@@ -182,26 +318,20 @@ def stop_service(cfg):
     """Stop service. Always returns success — killing is idempotent."""
     if not is_running(cfg):
         return True, "未运行"
-    
-    # First attempt
-    ok = kill_service(cfg)
-    
-    # Retry if still alive
-    if not ok:
-        time.sleep(1)
-        kill_service(cfg)
-    
-    # Wait for it to actually die
+
+    kill_service(cfg)  # parallel kill + 0.3s sleep already done inside
+
+    # Quick confirmation — poll briefly
     if cfg.get("port"):
-        wait_port(cfg["port"], expect_open=False, max_wait=5)
+        wait_port(cfg["port"], expect_open=False, max_wait=3)
     elif cfg.get("pgrep"):
-        deadline = time.time() + 6
+        deadline = time.time() + 2
         while time.time() < deadline:
             if not process_running(cfg["pgrep"]):
                 break
-            time.sleep(0.5)
-    
-    return True, "已停止" if not is_running(cfg) else "停止失败（进程残留）"
+            time.sleep(0.2)
+
+    return True, "已停止" if not is_running(cfg) else "停止超时（残留）"
     
 def status_service(cfg):
     """Return {running: bool, pid: None}."""
@@ -211,16 +341,23 @@ def status_service(cfg):
 # ── Bulk operations ───────────────────────────────────────
 def start_all():
     results = {}
+    skip = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge"}
     for key, cfg in SERVICES.items():
+        if key in skip:
+            continue
         ok, msg = start_service(cfg)
         results[cfg["name"]] = msg
     return results
 
 def stop_all():
     results = {}
-    # ⚠ 不杀 webui — 网页端不能把自己关了
+    skip_kill = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge"}
     for key, cfg in SERVICES.items():
         if key == "webui":
+            continue
+        if key in skip_kill:
+            ok, msg = stop_service(cfg)
+            results[cfg["name"]] = msg
             continue
         ok, msg = stop_service(cfg)
         results[cfg["name"]] = msg
@@ -228,6 +365,14 @@ def stop_all():
 
 def status_all():
     return {cfg["name"]: status_service(cfg) for cfg in SERVICES.values()}
+
+def _kill_dependents(svc_name):
+    """Kill any service that depends on svc_name."""
+    for key, cfg in SERVICES.items():
+        if cfg.get("depends_on") == svc_name:
+            if is_running(cfg):
+                print(f"[dep] {svc_name} 停止 → 连带停止 {cfg['name']}")
+                kill_service(cfg)
 
 # ── Health-check watchdog ──────────────────────────────────
 # Runs in background thread: every 10s, verify every service.
@@ -239,9 +384,12 @@ _restart_counts = {key: 0 for key in SERVICES}  # reset on success
 
 def health_check_loop():
     """Thread target: periodic liveness checks with auto-restart."""
+    skip_health = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge"}
     while True:
         time.sleep(HEALTH_INTERVAL)
         for key, cfg in SERVICES.items():
+            if key in skip_health:
+                continue  # skip heavy services — user-controlled
             if is_running(cfg):
                 _restart_counts[key] = 0   # reset counter on success
                 continue
@@ -269,17 +417,74 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(data, ensure_ascii=False).encode())
 
+    def _error(self, msg, code=400):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(json.dumps({"error": msg}).encode())
+
+    def _service_op(self, svc_name, op):
+        """Handle per-service start/stop/restart with dependency logic."""
+        cfg = SERVICES.get(svc_name)
+        if not cfg:
+            return {"error": f"unknown service: {svc_name}"}
+
+        if op == "start":
+            # Cascade-start dependencies
+            dep = cfg.get("depends_on")
+            if dep:
+                dep_cfg = SERVICES[dep]
+                if not is_running(dep_cfg):
+                    self._service_op(dep, "start")  # recursive cascade
+            ok, msg = start_service(cfg)
+            # Auto-start foxglove when FAST-LIO starts
+            if svc_name == "fastlio" and ok:
+                fg = SERVICES.get("foxglove_bridge")
+                if fg and not is_running(fg):
+                    start_service(fg)
+            return {"ok": ok, "msg": msg}
+        elif op == "stop":
+            _kill_dependents(svc_name)
+            ok, msg = stop_service(cfg)
+            return {"ok": ok, "msg": msg}
+        elif op == "restart":
+            _kill_dependents(svc_name)
+            kill_service(cfg)
+            time.sleep(1)
+            # Re-check dependency before restart
+            dep = cfg.get("depends_on")
+            if dep and not is_running(SERVICES[dep]):
+                self._service_op(dep, "start")
+            ok, msg = start_service(cfg)
+            if svc_name == "fastlio" and ok:
+                fg = SERVICES.get("foxglove_bridge")
+                if fg and not is_running(fg):
+                    start_service(fg)
+            return {"ok": ok, "msg": msg}
+        return {"error": f"unknown op: {op}"}
+
     def do_GET(self):
-        if self.path == "/status":
+        path = self.path.rstrip("/")
+
+        # Per-service endpoints: /service/<name>/<op>
+        if path.startswith("/service/"):
+            parts = path.split("/")
+            if len(parts) >= 4:
+                svc_name = parts[2]
+                op = parts[3]
+                self._json(self._service_op(svc_name, op))
+                return
+
+        if path == "/status":
             self._json(status_all())
-        elif self.path == "/start":
+        elif path == "/start":
             self._json(start_all())
-        elif self.path == "/stop":
+        elif path == "/stop":
             self._json(stop_all())
-        elif self.path == "/restart":
+        elif path == "/restart":
             stop_all()
             time.sleep(2)
-            # Double-kill to ensure clean state
             for cfg in SERVICES.values():
                 kill_service(cfg)
             time.sleep(2)

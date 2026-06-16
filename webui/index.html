@@ -225,6 +225,13 @@
                   <button class="btn btn-outline-info btn-sm flex-grow-1" id="btn-auto-light" style="font-size:var(--fs-xs)" onclick="toggleLight('auto')">自动关</button>
                 </div>
                 <!-- 故障 -->
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <span style="font-size:var(--fs-xs);opacity:.55">故障</span>
+                  <span>
+                    <button class="btn btn-outline-secondary btn-sm" style="font-size:.6rem;padding:0 4px" onclick="clearFaults()">清除</button>
+                    <button class="btn btn-outline-warning btn-sm" style="font-size:.6rem;padding:0 4px" onclick="callSrv('/reset_faults')">重置</button>
+                  </span>
+                </div>
                 <div class="mb-1" id="fault-list" style="font-size:var(--fs-xs);max-height:55px;overflow-y:auto">
                   <div class="text-medium-emphasis text-center py-1">无故障</div>
                 </div>
@@ -253,9 +260,28 @@
                   <button class="btn btn-outline-secondary btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="callSrv('/release_control')">释放控制</button>
                 </div>
                 <div class="d-flex gap-1">
-                  <button class="btn btn-success btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/start')">启动</button>
-                  <button class="btn btn-danger btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/stop')">停止</button>
-                  <button class="btn btn-warning btn-sm flex-grow-1" style="font-size:var(--fs-xs);color:#000" onclick="ctrlAPI('/restart')">重启</button>
+                  <button class="btn btn-success btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/start')">全部启动</button>
+                  <button class="btn btn-danger btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/stop')">全部停止</button>
+                  <button class="btn btn-warning btn-sm flex-grow-1" style="font-size:var(--fs-xs);color:#000" onclick="ctrlAPI('/restart')">全部重启</button>
+                </div>
+                <hr class="my-2" style="border-color:rgba(255,255,255,.08)">
+                <!-- ═══ 建图 ═══ -->
+                <div class="d-flex align-items-center flex-wrap mb-1" style="font-size:var(--fs-xs);gap:4px">
+                  <span class="opacity-50">建图</span>
+                  <span class="opacity-50" id="proc-tf" style="font-size:var(--fs-xs)">TF: --</span>
+                  <span class="opacity-50" id="proc-zenoh" style="font-size:var(--fs-xs)">Zenoh: --</span>
+                  <span class="opacity-50" id="proc-fastlio" style="font-size:var(--fs-xs)">FAST-LIO: --</span>
+                  <span class="opacity-50" id="proc-nvblox" style="font-size:var(--fs-xs)">nvblox: --</span>
+                  <span class="opacity-50" id="proc-foxglove" style="font-size:var(--fs-xs)">Foxglove: --</span>
+                </div>
+                <div class="d-flex gap-1 mb-1">
+                  <button class="btn btn-outline-success btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/service/fastlio/start')">START FAST-LIO</button>
+                  <button class="btn btn-outline-danger btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/service/fastlio/stop')">STOP FAST-LIO</button>
+                  <button class="btn btn-outline-warning btn-sm flex-grow-1" style="font-size:var(--fs-xs);color:var(--m1-warning)" onclick="ctrlAPI('/service/fastlio/restart')">RESTART</button>
+                </div>
+                <div class="d-flex gap-1">
+                  <button class="btn btn-outline-info btn-sm flex-grow-1" id="btn-nvblox-start" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/service/nvblox/start')">START nvblox</button>
+                  <button class="btn btn-outline-danger btn-sm flex-grow-1" style="font-size:var(--fs-xs)" onclick="ctrlAPI('/service/nvblox/stop')">STOP nvblox</button>
                 </div>
               </div>
             </div>
@@ -646,12 +672,24 @@
   }
 
   function subscribeFaults(){
-    new ROSLIB.Topic({ros,name:'/faults',messageType:'m1_sdk_controller/msg/FaultInfo'}).subscribe(msg=>{
+    new ROSLIB.Topic({ros,name:'/faults_snapshot',messageType:'std_msgs/String'}).subscribe(msg=>{
       const fl=document.getElementById('fault-list'),lc={0:'secondary',1:'warning',2:'danger'},ln={0:'信息',1:'警告',2:'严重'};
-      const entry=`<div class="small py-0 border-bottom border-secondary-subtle" style="font-size:var(--fs-xs)"><span class="badge bg-${lc[msg.level]||'secondary'} me-1">${ln[msg.level]||msg.level}</span><code class="text-medium-emphasis">[${msg.code}]</code> ${msg.message||'未知'}</div>`;
-      if(fl.querySelector('.py-1')&&fl.querySelector('.py-1').textContent==='无故障')fl.innerHTML=entry;
-      else{fl.insertAdjacentHTML('afterbegin',entry);if(fl.children.length>20)fl.lastElementChild.remove();}
+      try{
+        const arr=JSON.parse(msg.data);
+        if(!arr||arr.length===0){
+          fl.innerHTML='<div class="text-medium-emphasis text-center py-1">无故障</div>';
+          return;
+        }
+        fl.innerHTML=arr.map(f=>{
+          const lv=f.level!=null?f.level:0;
+          return `<div class="small py-0 border-bottom border-secondary-subtle" style="font-size:var(--fs-xs)"><span class="badge bg-${lc[lv]||'secondary'} me-1">${ln[lv]||lv}</span><code class="text-medium-emphasis">[${f.code}]</code> ${f.message||'未知'}</div>`;
+        }).join('');
+      }catch(e){}
     });
+  }
+
+  function clearFaults(){
+    document.getElementById('fault-list').innerHTML='<div class="text-medium-emphasis text-center py-1">无故障</div>';
   }
 
   function subscribeMCSensor(){
@@ -707,6 +745,17 @@
     const all=rb&&ct&&wb,badge=document.getElementById('proc-status-badge');
     badge.textContent=all?'全部运行':(rb||ct||wb)?'部分运行':'已停止';
     badge.style.background=all?'var(--m1-success)':(rb||ct||wb)?'var(--m1-warning)':'var(--m1-danger)';
+    // FAST-LIO / nvblox
+    const fl=data['FAST-LIO']?.running||false,nv=data['nvblox']?.running||false;
+    const tf=data['static_tf']?.running||false,zh=data['Zenoh桥接']?.running||false;
+    const fg=data['Foxglove']?.running||false;
+    document.getElementById('proc-tf').textContent=`TF: ${tf?'✅':'❌'}`;
+    document.getElementById('proc-zenoh').textContent=`Zenoh: ${zh?'✅':'❌'}`;
+    document.getElementById('proc-fastlio').textContent=`FAST-LIO: ${fl?'✅':'❌'}`;
+    document.getElementById('proc-nvblox').textContent=`nvblox: ${nv?'✅':'❌'}`;
+    document.getElementById('proc-foxglove').textContent=`Foxglove: ${fg?'✅':'❌'}`;
+    const nvBtn=document.getElementById('btn-nvblox-start');
+    if(nvBtn) nvBtn.disabled = !fl;
   }
   setInterval(()=>ctrlAPI('/status'),5000);ctrlAPI('/status');
   connectROS();
