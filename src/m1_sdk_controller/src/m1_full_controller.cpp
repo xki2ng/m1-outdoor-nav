@@ -199,14 +199,14 @@ public:
           res->success = true;
         });
 
-    // Move 循环
-    move_timer_ = create_wall_timer(800ms, [this]() {
+    // Move 循环 — 10ms 超低延迟
+    move_timer_ = create_wall_timer(10ms, [this]() {
       if (!is_standing_) return;
       float vx, vy, wz;
-      if (now().nanoseconds() - last_cmd_ > 500'000'000)
+      if (now().nanoseconds() - last_cmd_ > 50'000'000)
         vx = vy = wz = 0;
       else { vx = vx_; vy = vy_; wz = wz_; }
-      client_->Move(vy, vx, wz, 1000,
+      client_->Move(vy, vx, wz, 30,
           [](const std::error_code&, std::size_t){});
     });
 
