@@ -213,7 +213,8 @@ def topic_has_publisher(topic_name):
         out = subprocess.check_output(
             f"source /opt/ros/humble/setup.bash && ros2 topic info {topic_name} 2>&1",
             shell=True, executable="/bin/bash", timeout=5,
-            env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp"},
+            env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
+             "CYCLONEDDS_URI": "file:///home/nvidia/.ros/cyclonedds.xml"},
         ).decode()
         return "Publisher count: 0" not in out
     except Exception:
@@ -281,7 +282,8 @@ def start_service(cfg):
         cfg["start"], shell=True, executable="/bin/bash",
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         preexec_fn=os.setsid,
-        env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp"}
+        env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
+             "CYCLONEDDS_URI": "file:///home/nvidia/.ros/cyclonedds.xml"}
     )
     
     # Wait for the service to actually become available
