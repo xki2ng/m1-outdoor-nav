@@ -39,18 +39,10 @@ def wgs84_to_gcj02(lng, lat):
 
 # ── 定位类型名称 ──
 POS_TYPE_NAMES = {
-    0: "无解",
-    1: "单点定位",
-    2: "伪距差分",
-    4: "RTK固定",
-    5: "RTK浮点",
-    7: "固定坐标",
-    16: "单点(WL)",
-    17: "伪距差分(WL)",
-    32: "L1浮点",
-    33: "电离层自由",
-    34: "窄巷固定",
-    35: "窄巷浮点",
+    0: "无解", 1: "单点定位", 2: "伪距差分",
+    4: "RTK固定", 5: "RTK浮点", 7: "固定坐标",
+    16: "单点(WL)", 17: "伪距差分(WL)",
+    32: "L1浮点", 33: "电离层自由", 34: "窄巷固定", 35: "窄巷浮点",
     50: "六分INS",
 }
 
@@ -58,10 +50,20 @@ POS_TYPE_NAMES = {
 class RtkTcpReceiver(Node):
     def __init__(self):
         super().__init__("rtk_tcp_receiver")
+        # Publishers created in main thread — safe to use from timer callbacks
         self.gps_pub = self.create_publisher(NavSatFix, "/gps/fix", 10)
         self.hdg_pub = self.create_publisher(Float32, "/gps/heading", 10)
         self.info_pub = self.create_publisher(String, "/gps/rtk_info", 10)
+
+        # Thread-safe data passing: TCP thread → main thread timer
+        self._lock = threading.Lock()
+        self._latest = None
         self.running = True
+
+        # Timer fires in main thread — publishes latest TCP data
+        self._timer = self.create_timer(0.5, self._publish_callback)
+
+        # TCP server
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind(("0.0.0.0", 9999))
@@ -69,7 +71,8 @@ class RtkTcpReceiver(Node):
         self.server.settimeout(1.0)
         self.get_logger().info("🟢 RTK TCP 接收器监听 :9999")
 
-    def run(self):
+    def run_tcp_loop(self):
+        """Runs in background thread — receives TCP data from NX bridge."""
         buf = b""
         while self.running and rclpy.ok():
             try:
@@ -85,7 +88,7 @@ class RtkTcpReceiver(Node):
                         buf += data
                         while b"\n" in buf:
                             line, buf = buf.split(b"\n", 1)
-                            self._process(line)
+                            self._store(line)
                     except socket.timeout:
                         continue
             except socket.timeout:
@@ -93,10 +96,20 @@ class RtkTcpReceiver(Node):
             except (ConnectionResetError, BrokenPipeError, OSError):
                 self.get_logger().warn("RTK 桥接断连，等待重连…")
 
-    def _process(self, raw: bytes):
+    def _store(self, raw: bytes):
+        """Parse raw JSON and store in thread-safe buffer."""
         try:
             d = json.loads(raw)
         except json.JSONDecodeError:
+            return
+        with self._lock:
+            self._latest = d
+
+    def _publish_callback(self):
+        """Timer callback — runs in main/executor thread, safe to publish."""
+        with self._lock:
+            d = self._latest
+        if d is None:
             return
 
         # WGS-84 → GCJ-02 坐标转换（高德地图需要）
@@ -125,18 +138,15 @@ class RtkTcpReceiver(Node):
         # ── RTK 详细数据 (JSON string for WebUI) ──
         pos_type = d.get("pos_type", 0)
         info = {
-            "lat": round(gcj_lat, 8),
-            "lon": round(gcj_lng, 8),
+            "lat": round(gcj_lat, 8), "lon": round(gcj_lng, 8),
             "alt": round(d.get("alt", 0), 2),
-            "wgs_lat": round(d["lat"], 8),
-            "wgs_lon": round(d["lon"], 8),
+            "wgs_lat": round(d["lat"], 8), "wgs_lon": round(d["lon"], 8),
             "pos_type": pos_type,
             "pos_type_name": POS_TYPE_NAMES.get(pos_type, f"未知({pos_type})"),
             "p_sol_status": d.get("p_sol_status", 0),
             "diff_age_s": round(d.get("diff_age_s", 0), 1),
             "sol_age_s": round(d.get("sol_age_s", d.get("sol_age", 0)), 1),
-            "svs_num": d.get("svs_num", 0),
-            "soln_svs_num": d.get("soln_svs_num", 0),
+            "svs_num": d.get("svs_num", 0), "soln_svs_num": d.get("soln_svs_num", 0),
             "lat_std": round(d.get("lat_std", 0), 3),
             "lon_std": round(d.get("lon_std", 0), 3),
             "hgt_std": round(d.get("hgt_std", 0), 3),
@@ -154,7 +164,7 @@ class RtkTcpReceiver(Node):
 def main():
     rclpy.init()
     node = RtkTcpReceiver()
-    thread = threading.Thread(target=node.run, daemon=True)
+    thread = threading.Thread(target=node.run_tcp_loop, daemon=True)
     thread.start()
     try:
         rclpy.spin(node)

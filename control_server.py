@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """M1 进程管理器 — 端口驱动 + 话题验证 + 自动健康检查自愈"""
-import subprocess, json, os, time, socket, threading
+import subprocess, json, os, time, socket, threading, shutil, glob
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
 
 WORKSPACE = "/home/nvidia/m1_outdoor_nav"
 
@@ -27,17 +28,18 @@ NVBLOX_KILL = ["nvblox_fastlio_node", "ros2 run nvblox"]
 
 STATIC_TF_CMD = (
     "source /opt/ros/humble/setup.bash && "
-    "exec ros2 run tf2_ros static_transform_publisher "
-    "0 0 0 0 0.7071 0 0.7071 body rslidar_head"
+    f"exec /usr/bin/python3.10 {WORKSPACE}/scripts/static_tfs.py"
 )
 ZENOH_BRIDGE_CMD = (
+    "source /opt/ros/humble/setup.bash && "
     f"cd {WORKSPACE} && "
-    "exec /usr/bin/python3.10 scripts/zenoh_lidar_bridge.py"
+    "exec /usr/bin/python3.10 scripts/zenoh_lidar_bridge_np.py"
 )
 FOXGLOVE_CMD = (
     "source /opt/ros/humble/setup.bash && "
     f"source /home/nvidia/m1_ws/install/setup.bash && "
-    "exec ros2 run foxglove_bridge foxglove_bridge --ros-args -p port:=8765"
+    "exec ros2 run foxglove_bridge foxglove_bridge --ros-args "
+    "-p port:=8765 -p send_buffer_limit:=1000000 -p max_qos_depth:=10"
 )
 
 SERVICES = {
@@ -61,13 +63,14 @@ SERVICES = {
         "topic": "/robot_state",  # ROS2 topic — ultimate liveness check
         "kill": ["m1_full_control"],  # truncated to 15 chars in /proc/pid/comm
         "start": (
+            "export PATH=/usr/bin:$PATH && "
             "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && "
             "export LD_LIBRARY_PATH=/home/nvidia/genisom_robot_sdk/lib/aarch64 && "
             f"source /opt/ros/humble/setup.bash && source {WORKSPACE}/install/setup.bash && "
             "exec ros2 run m1_sdk_controller m1_full_controller"
         ),
         "pgrep": "m1_full_control",
-        "wait": 3,
+        "wait": 2,  # just enough for ROS2 init, auto-heal handles /robot_state later
     },
     "gpsd_bridge": {
         "name": "GPSD桥接",
@@ -83,15 +86,30 @@ SERVICES = {
     },
     "rtk_receiver": {
         "name": "RTK接收器",
-        "port": None,
-        "topic": "/gps/fix",
+        "port": 9999,
         "kill": ["rtk_tcp_receiver_jetson.py"],
         "start": (
+            "export ROS_DOMAIN_ID=66 && "
             "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && "
+            "export ROS_LOCALHOST_ONLY=1 && "
             f"source /opt/ros/humble/setup.bash && source {WORKSPACE}/install/setup.bash 2>/dev/null && "
             f"exec python3.10 {WORKSPACE}/scripts/rtk_tcp_receiver_jetson.py"
         ),
         "pgrep": "rtk_tcp_receiver_jetson.py",
+        "wait": 5,
+    },
+    "path_recorder": {
+        "name": "路径记录器",
+        "port": None,
+        "kill": ["path_recorder.py"],
+        "start": (
+            "export ROS_DOMAIN_ID=66 && "
+            "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && "
+            "export ROS_LOCALHOST_ONLY=1 && "
+            f"source /opt/ros/humble/setup.bash && source {WORKSPACE}/install/setup.bash 2>/dev/null && "
+            f"exec python3.10 {WORKSPACE}/scripts/path_recorder.py"
+        ),
+        "pgrep": "path_recorder.py",
         "wait": 4,
     },
     "fastlio": {
@@ -115,17 +133,17 @@ SERVICES = {
     "static_tf": {
         "name": "static_tf",
         "port": None,
-        "kill": ["static_transform_publisher.*body.*rslidar"],
+        "kill": ["static_tfs.py", "static_transform_publisher.*body.*rslidar"],
         "start": STATIC_TF_CMD,
-        "pgrep": "static_transform_publisher",
+        "pgrep": "static_tfs.py",
         "wait": 2,
     },
     "zenoh_bridge": {
         "name": "Zenoh桥接",
         "port": None,
-        "kill": ["zenoh_lidar_bridge.py"],
+        "kill": ["zenoh_lidar_bridge_np.py", "zenoh_lidar_bridge.py"],
         "start": ZENOH_BRIDGE_CMD,
-        "pgrep": "zenoh_lidar_bridge.py",
+        "pgrep": "zenoh_lidar_bridge",
         "wait": 10,
         "depends_on": "static_tf",
     },
@@ -168,7 +186,7 @@ def process_running(pattern):
     # pgrep -x: exact comm match (truncated to 15 chars in /proc/PID/comm)
     try:
         out = subprocess.check_output(
-            ["/usr/bin/pgrep", "-x", pattern], text=True, timeout=2
+            ["/usr/bin/pgrep", "-x", pattern], text=True, timeout=0.5
         ).strip()
         if out:
             pids = set(out.split())
@@ -181,14 +199,14 @@ def process_running(pattern):
     # Exclude: ourselves, pgrep/grep wrappers, and hermes snap wrappers
     try:
         out = subprocess.check_output(
-            ["/usr/bin/pgrep", "-f", pattern], text=True, timeout=2
+            ["/usr/bin/pgrep", "-f", pattern], text=True, timeout=0.5
         ).strip()
         if out:
             # Filter: exclude our own PID, pgrep child, and shell wrappers
             # pgrep -f will match the shell running 'pgrep -f pattern', so exclude
             # PIDs whose cmdline contains 'pgrep'
             raw = subprocess.check_output(
-                ["ps", "-o", "pid=,args=", "-p", out.replace("\n", ",")], text=True, timeout=2
+                ["ps", "-o", "pid=,args=", "-p", out.replace("\n", ",")], text=True, timeout=1
             )
             for line in raw.strip().split("\n"):
                 if not line.strip():
@@ -212,9 +230,9 @@ def topic_has_publisher(topic_name):
     try:
         out = subprocess.check_output(
             f"source /opt/ros/humble/setup.bash && ros2 topic info {topic_name} 2>&1",
-            shell=True, executable="/bin/bash", timeout=5,
+            shell=True, executable="/bin/bash", timeout=3,
             env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
-             "CYCLONEDDS_URI": "file:///home/nvidia/.ros/cyclonedds.xml"},
+                 "ROS_LOCALHOST_ONLY": "1"},
         ).decode()
         return "Publisher count: 0" not in out
     except Exception:
@@ -283,7 +301,7 @@ def start_service(cfg):
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         preexec_fn=os.setsid,
         env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
-             "CYCLONEDDS_URI": "file:///home/nvidia/.ros/cyclonedds.xml"}
+             "ROS_LOCALHOST_ONLY": "1"}
     )
     
     # Wait for the service to actually become available
@@ -343,7 +361,7 @@ def status_service(cfg):
 # ── Bulk operations ───────────────────────────────────────
 def start_all():
     results = {}
-    skip = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge"}
+    skip = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge", "gpsd_bridge"}
     for key, cfg in SERVICES.items():
         if key in skip:
             continue
@@ -353,7 +371,7 @@ def start_all():
 
 def stop_all():
     results = {}
-    skip_kill = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge"}
+    skip_kill = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge", "gpsd_bridge"}
     for key, cfg in SERVICES.items():
         if key == "webui":
             continue
@@ -369,12 +387,24 @@ def status_all():
     return {cfg["name"]: status_service(cfg) for cfg in SERVICES.values()}
 
 def _kill_dependents(svc_name):
-    """Kill any service that depends on svc_name."""
+    """Kill any service that depends on svc_name (downstream cascade)."""
     for key, cfg in SERVICES.items():
         if cfg.get("depends_on") == svc_name:
             if is_running(cfg):
                 print(f"[dep] {svc_name} 停止 → 连带停止 {cfg['name']}")
                 kill_service(cfg)
+
+def _stop_upstream_deps(svc_name):
+    """Recursively kill services that svc_name depends on (upstream cascade).
+    Stops from leaf up to root so static_tf etc. get cleaned."""
+    cfg = SERVICES.get(svc_name)
+    if not cfg:
+        return
+    dep = cfg.get("depends_on")
+    if dep and is_running(SERVICES[dep]):
+        _stop_upstream_deps(dep)  # go deeper first
+        print(f"[dep] {svc_name} 停止 → 上游停止 {SERVICES[dep]['name']}")
+        kill_service(SERVICES[dep])
 
 # ── Health-check watchdog ──────────────────────────────────
 # Runs in background thread: every 10s, verify every service.
@@ -382,12 +412,29 @@ def _kill_dependents(svc_name):
 
 HEALTH_INTERVAL = 10        # seconds between checks
 MAX_CONSECUTIVE_RESTARTS = 3
+# Controller can take many restarts if M1 is rebooting
+CONTROLLER_MAX_RESTARTS = 10
 _restart_counts = {key: 0 for key in SERVICES}  # reset on success
 
+# ── Cached status (updated by health thread, served instantly) ──
+_status_cache = {}
+_status_lock = threading.Lock()
+
+def _update_status_cache():
+    """Refresh cached status of all services (called from health thread)."""
+    global _status_cache
+    new_cache = {}
+    for key, cfg in SERVICES.items():
+        new_cache[cfg["name"]] = {"running": is_running(cfg), "pid": None}
+    with _status_lock:
+        _status_cache = new_cache
+
 def health_check_loop():
-    """Thread target: periodic liveness checks with auto-restart."""
-    skip_health = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge"}
+    """Thread target: periodic liveness checks with auto-restart + status cache update."""
+    skip_health = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge", "gpsd_bridge"}
     while True:
+        # Update cached status for ALL services (fast, non-blocking for webui polls)
+        _update_status_cache()
         time.sleep(HEALTH_INTERVAL)
         for key, cfg in SERVICES.items():
             if key in skip_health:
@@ -397,7 +444,8 @@ def health_check_loop():
                 continue
             # Service is down — try to restart
             count = _restart_counts[key]
-            if count >= MAX_CONSECUTIVE_RESTARTS:
+            max_restarts = CONTROLLER_MAX_RESTARTS if key == "controller" else MAX_CONSECUTIVE_RESTARTS
+            if count >= max_restarts:
                 # Too many failures, skip to avoid restart storm
                 continue
             name = cfg["name"]
@@ -433,12 +481,15 @@ class Handler(BaseHTTPRequestHandler):
             return {"error": f"unknown service: {svc_name}"}
 
         if op == "start":
-            # Cascade-start dependencies
+            # Cascade-start dependencies (fail fast if dep won't start)
             dep = cfg.get("depends_on")
             if dep:
                 dep_cfg = SERVICES[dep]
                 if not is_running(dep_cfg):
-                    self._service_op(dep, "start")  # recursive cascade
+                    dep_res = self._service_op(dep, "start")  # recursive cascade
+                    dep_ok = dep_res.get("ok", True)
+                    if not dep_ok:
+                        return {"ok": False, "msg": f"依赖 {dep_cfg['name']} 启动失败: {dep_res.get('msg', '')}"}
             ok, msg = start_service(cfg)
             # Auto-start foxglove when FAST-LIO starts
             if svc_name == "fastlio" and ok:
@@ -448,16 +499,36 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": ok, "msg": msg}
         elif op == "stop":
             _kill_dependents(svc_name)
+            # Cascade-stop upstream dependencies (zenoh → static_tf)
+            _stop_upstream_deps(svc_name)
             ok, msg = stop_service(cfg)
+            # Auto-kill foxglove when FAST-LIO stops
+            if svc_name == "fastlio":
+                fg = SERVICES.get("foxglove_bridge")
+                if fg and is_running(fg):
+                    kill_service(fg)
+                    msg += " (foxglove已停止)"
             return {"ok": ok, "msg": msg}
         elif op == "restart":
             _kill_dependents(svc_name)
+            # Cascade-stop upstream dependencies too
+            _stop_upstream_deps(svc_name)
+            # Kill foxglove if restarting fastlio
+            if svc_name == "fastlio":
+                fg = SERVICES.get("foxglove_bridge")
+                if fg and is_running(fg):
+                    kill_service(fg)
             kill_service(cfg)
             time.sleep(1)
-            # Re-check dependency before restart
+            # Cascade-start dependencies
             dep = cfg.get("depends_on")
-            if dep and not is_running(SERVICES[dep]):
-                self._service_op(dep, "start")
+            if dep:
+                dep_cfg = SERVICES[dep]
+                if not is_running(dep_cfg):
+                    dep_res = self._service_op(dep, "start")
+                    dep_ok = dep_res.get("ok", True)
+                    if not dep_ok:
+                        return {"ok": False, "msg": f"依赖 {dep_cfg['name']} 启动失败: {dep_res.get('msg', '')}"}
             ok, msg = start_service(cfg)
             if svc_name == "fastlio" and ok:
                 fg = SERVICES.get("foxglove_bridge")
@@ -467,6 +538,12 @@ class Handler(BaseHTTPRequestHandler):
         return {"error": f"unknown op: {op}"}
 
     def do_GET(self):
+        self._handle_request()
+
+    def do_POST(self):
+        self._handle_request()
+
+    def _handle_request(self):
         path = self.path.rstrip("/")
 
         # Per-service endpoints: /service/<name>/<op>
@@ -479,7 +556,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
         if path == "/status":
-            self._json(status_all())
+            with _status_lock:
+                cache = dict(_status_cache)
+            if cache:
+                self._json(cache)
+            else:
+                self._json(status_all())
         elif path == "/start":
             self._json(start_all())
         elif path == "/stop":
@@ -491,8 +573,134 @@ class Handler(BaseHTTPRequestHandler):
                 kill_service(cfg)
             time.sleep(2)
             self._json(start_all())
+        elif path == "/path":
+            import json as _json
+            pf = os.path.join(WORKSPACE, "paths", "gps_path.json")
+            try:
+                self._json(_json.load(open(pf)) if os.path.exists(pf) else [])
+            except Exception as e:
+                self._error(str(e), 500)
+        elif path == "/path/clear":
+            pf = os.path.join(WORKSPACE, "paths", "gps_path.json")
+            try:
+                open(pf, "w").write("[]")
+                self._json({"ok": True, "msg": "路径已清除"})
+            except Exception as e:
+                self._error(str(e), 500)
+        # ── 轨迹存档管理 ──
+        elif path == "/trajectories":
+            self._handle_trajectories()
+        elif path == "/trajectory/load":
+            self._handle_trajectory_load()
+        elif path == "/trajectory/save":
+            self._handle_trajectory_save()
+        elif path == "/trajectory/delete":
+            self._handle_trajectory_delete()
         else:
             self._json({"error": "unknown path"})
+
+    # ── 轨迹存档方法 ──
+    def _archive_dir(self):
+        d = os.path.join(WORKSPACE, "paths", "archive")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _handle_trajectories(self):
+        try:
+            archive = self._archive_dir()
+            files = sorted(glob.glob(os.path.join(archive, "*.json")), reverse=True)
+            result = []
+            for f in files:
+                name = os.path.basename(f).replace(".json", "")
+                try:
+                    with open(f) as fp:
+                        pts = json.load(fp)
+                    from math import radians, cos, sin, asin, sqrt
+                    dist = 0.0
+                    for i in range(1, len(pts)):
+                        p1, p2 = pts[i-1], pts[i]
+                        dlat = radians(p2["lat"] - p1["lat"])
+                        dlng = radians(p2["lng"] - p1["lng"])
+                        a = sin(dlat/2)**2 + cos(radians(p1["lat"])) * cos(radians(p2["lat"])) * sin(dlng/2)**2
+                        dist += 2 * 6371000 * asin(sqrt(a))
+                    good = sum(1 for p in pts if p.get("quality") == "good")
+                    dur = (pts[-1]["time"] - pts[0]["time"]) / 1000 if len(pts) >= 2 else 0
+                    result.append({
+                        "name": name,
+                        "points": len(pts),
+                        "distance": round(dist, 1),
+                        "duration": round(dur, 1),
+                        "good": good,
+                        "degraded": len(pts) - good,
+                        "ts": pts[0]["time"]
+                    })
+                except Exception:
+                    result.append({"name": name, "points": 0, "distance": 0, "duration": 0, "good": 0, "degraded": 0, "ts": 0, "error": True})
+            self._json(result)
+        except Exception as e:
+            self._error(str(e), 500)
+
+    def _handle_trajectory_load(self):
+        try:
+            qs = parse_qs(urlparse(self.path).query)
+            name = qs.get("name", [None])[0]
+            if not name:
+                self._error("缺少 name 参数", 400)
+                return
+            if ".." in name or "/" in name or "\\" in name:
+                self._error("非法名称", 400)
+                return
+            src = os.path.join(self._archive_dir(), name + ".json")
+            if not os.path.exists(src):
+                self._error("存档不存在", 404)
+                return
+            dst = os.path.join(WORKSPACE, "paths", "gps_path.json")
+            shutil.copy(src, dst)
+            with open(dst) as f:
+                pts = json.load(f)
+            self._json({"ok": True, "points": len(pts)})
+        except Exception as e:
+            self._error(str(e), 500)
+
+    def _handle_trajectory_save(self):
+        try:
+            cl = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(cl)) if cl > 0 else {}
+            name = body.get("name", "").strip()
+            if not name:
+                name = time.strftime("%Y%m%d_%H%M%S")
+            if ".." in name or "/" in name or "\\" in name:
+                self._error("非法名称", 400)
+                return
+            src = os.path.join(WORKSPACE, "paths", "gps_path.json")
+            if not os.path.exists(src):
+                self._error("无当前路径", 404)
+                return
+            dst = os.path.join(self._archive_dir(), name + ".json")
+            shutil.copy(src, dst)
+            self._json({"ok": True, "name": name})
+        except Exception as e:
+            self._error(str(e), 500)
+
+    def _handle_trajectory_delete(self):
+        try:
+            cl = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(cl)) if cl > 0 else {}
+            name = body.get("name", "").strip()
+            if not name:
+                self._error("缺少 name 参数", 400)
+                return
+            if ".." in name or "/" in name or "\\" in name:
+                self._error("非法名称", 400)
+                return
+            f = os.path.join(self._archive_dir(), name + ".json")
+            if os.path.exists(f):
+                os.remove(f)
+                self._json({"ok": True, "msg": f"已删除 {name}"})
+            else:
+                self._error("存档不存在", 404)
+        except Exception as e:
+            self._error(str(e), 500)
 
     def log_message(self, *args):
         pass
@@ -503,6 +711,15 @@ if __name__ == "__main__":
     # Start health-check watchdog in background
     health_thread = threading.Thread(target=health_check_loop, daemon=True)
     health_thread.start()
+    
+    # Async startup: fire-and-forget after a short delay (don't block systemd)
+    def _delayed_start():
+        time.sleep(3)
+        try:
+            start_all()
+        except Exception:
+            pass
+    threading.Thread(target=_delayed_start, daemon=True).start()
     
     server = HTTPServer(("0.0.0.0", port), Handler)
     print(f"M1 进程管理 :{port}  (webui:8000 rosbridge:9090 controller) [auto-heal ON]")

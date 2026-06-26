@@ -81,6 +81,7 @@ class ZenohLidarBridge(Node):
         self._pc_count = 0
         self._pc_raw = 0
         self._imu_count = 0
+        self._body_imu_count = 0
         self._last_log = time.time()
 
         config = zenoh.Config()
@@ -116,7 +117,7 @@ class ZenohLidarBridge(Node):
                 msg.linear_acceleration.x = ax       # X stays X
                 msg.linear_acceleration.y = -az      # -Z → Y
                 msg.linear_acceleration.z = ay       # Y → Z
-                GYRO_SCALE = 0.9   # Airy96 scale correction (1.0→33% over, 0.75→50% under)
+                GYRO_SCALE = 1.0   # wait for clean calibration with body IMU
                 gx = msg.angular_velocity.x * GYRO_SCALE
                 gy = msg.angular_velocity.y * GYRO_SCALE
                 gz = msg.angular_velocity.z * GYRO_SCALE
@@ -146,8 +147,12 @@ class ZenohLidarBridge(Node):
                 msg.angular_velocity_covariance[0] = gyr_noise * gyr_noise
                 msg.angular_velocity_covariance[4] = gyr_noise * gyr_noise
                 msg.angular_velocity_covariance[8] = gyr_noise * gyr_noise
-                self._imu_pub.publish(msg)
-                self._imu_count += 1
+                if "imu_central" in key:
+                    self._body_imu_pub.publish(msg)
+                    self._body_imu_count += 1
+                else:
+                    self._imu_pub.publish(msg)
+                    self._imu_count += 1
             except Exception as e:
                 self.get_logger().error(f"IMU error: {e}", throttle_duration_sec=10)
         if time.time() - self._last_log > 5.0:

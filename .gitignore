@@ -1,68 +1,61 @@
 # Build artifacts
-install/
 build/
+install/
 log/
-
-# Python
 __pycache__/
 *.pyc
-*.pyo
-*.egg-info/
-*.egg
-dist/
 
-# Node.js (if any)
+# Node / templates
 node_modules/
-package-lock.json
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Hermes
-.hermes/
-
-# Temporary/test files
-full_control.html
-/index.html
-test_keys.html
-test_direct_control.py
-monitor_control.py
-*.backup
-*.bak
-*.bak2
-
-# Doc drafts (keep only README.md and key docs)
-DAILY_SUMMARY.md
-FASTLIO_SUCCESS.md
-FINAL_SUMMARY.md
-IMPLEMENTATION_GUIDE.md
-LIDAR_FUSION_TEST_SUCCESS.md
-NAVIGATION_DESIGN.md
-NEW_ARCHITECTURE.md
-PROJECT_COMPLETE.md
-SDK_FEATURES_AND_WEB_PLAN.md
-TEST_REPORT.md
-WEB_CONTROL_GUIDE.md
-Web控制修复说明.md
-速度修复说明.md
-项目进度总结.md
-
-# CoreUI upstream template (we only use webui/)
 coreui-webui/
 
-# Tokens/Secrets (sanity check)
-*.token
-*.secret
-*credentials*
+# IDE / temp
+.hermes/
+*.backup
+*.bak
+*.gv
+*.pdf
+*.swp
+.vscode/
 
-# Fast-LIO test scripts
-start_fastlio_test.sh
-scripts/start_fastlio.sh
-test_sdk_safe.sh
+# Sensor data
+*.bag
+*.pcd
+
+# Credentials
+auth_server.py
+
+# Generated paths
+paths/
+gps_path.json
+
+# Temporary docs (not part of the actual project)
+*_SUMMARY.md
+*_GUIDE.md
+*_REPORT.md
+*_DESIGN.md
+*_ARCHITECTURE.md
+*_COMPLETE.md
+*_SUCCESS.md
+DAILY_SUMMARY.md
+SDK_FEATURES_AND_WEB_PLAN.md
+Web控制修复说明.md
+项目进度总结.md
+速度修复说明.md
+
+# Temp / test files (root only)
+/full_control.html
+/index.html
+/monitor_control.py
+/test_direct_control.py
+/test_keys.html
+/start_fastlio_test.sh
+
+# SSL certs
+*.crt
+*.key
+
+# Backups
+*.bak
+*.bak2
+*.backup
