@@ -36,9 +36,9 @@ def main():
     t.transform.translation.y = 0.0
     t.transform.translation.z = 0.0
     t.transform.rotation.x = 0.0
-    t.transform.rotation.y = 0.7071  # sin(90°/2)
+    t.transform.rotation.y = -0.7071  # sin(-90°/2) Cartographer: inverse of FAST-LIO extrinsic_R
     t.transform.rotation.z = 0.0
-    t.transform.rotation.w = 0.7071  # cos(90°/2)
+    t.transform.rotation.w = 0.7071   # cos(-90°/2)
     tfs.append(t)
 
     broadcaster.sendTransform(tfs)

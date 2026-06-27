@@ -5,57 +5,25 @@ log/
 __pycache__/
 *.pyc
 
-# Node / templates
-node_modules/
+# Trajectory data (sensitive location data)
+paths/
+
+# CoreUI test package
 coreui-webui/
 
-# IDE / temp
-.hermes/
-*.backup
-*.bak
-*.gv
-*.pdf
-*.swp
+# Graphviz frames
+frames_*.gv
+frames_*.pdf
+
+# IDE
 .vscode/
+.idea/
 
-# Sensor data
-*.bag
-*.pcd
+# System files
+*.swp
+*~
+.DS_Store
 
-# Credentials
-auth_server.py
-
-# Generated paths
-paths/
-gps_path.json
-
-# Temporary docs (not part of the actual project)
-*_SUMMARY.md
-*_GUIDE.md
-*_REPORT.md
-*_DESIGN.md
-*_ARCHITECTURE.md
-*_COMPLETE.md
-*_SUCCESS.md
-DAILY_SUMMARY.md
-SDK_FEATURES_AND_WEB_PLAN.md
-Web控制修复说明.md
-项目进度总结.md
-速度修复说明.md
-
-# Temp / test files (root only)
-/full_control.html
-/index.html
-/monitor_control.py
-/test_direct_control.py
-/test_keys.html
-/start_fastlio_test.sh
-
-# SSL certs
-*.crt
-*.key
-
-# Backups
-*.bak
-*.bak2
-*.backup
+# Sensitive configs
+*.env
+config/sixents_config.ini

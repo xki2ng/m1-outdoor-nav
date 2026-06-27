@@ -6,7 +6,7 @@ After=network.target
 Type=simple
 User=nvidia
 WorkingDirectory=/home/nvidia/m1_outdoor_nav
-ExecStart=/usr/bin/python3 /home/nvidia/m1_outdoor_nav/control_server.py
+ExecStart=/usr/bin/python3.10 /home/nvidia/m1_outdoor_nav/control_server.py
 Restart=always
 RestartSec=5
 

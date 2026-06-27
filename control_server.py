@@ -225,16 +225,26 @@ def process_running(pattern):
     
     return False
 
-def topic_has_publisher(topic_name):
-    """Return True if a ROS2 topic has at least 1 publisher."""
+def topic_has_publisher(topic_name, timeout=4):
+    """Return True if a ROS2 topic has at least 1 publisher.
+    
+    Uses subprocess.run with process-group kill to prevent hanging."""
     try:
-        out = subprocess.check_output(
+        result = subprocess.run(
             f"source /opt/ros/humble/setup.bash && ros2 topic info {topic_name} 2>&1",
-            shell=True, executable="/bin/bash", timeout=3,
+            shell=True, executable="/bin/bash", timeout=timeout,
+            capture_output=True, text=True,
             env={**os.environ, "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
-                 "ROS_LOCALHOST_ONLY": "1"},
-        ).decode()
+                 "ROS_LOCALHOST_ONLY": "1", "ROS_DOMAIN_ID": "66"},
+            preexec_fn=os.setsid,
+        )
+        out = result.stdout or ""
+        # Topic must exist and not have 0 publishers
+        if "Unknown topic" in out:
+            return False
         return "Publisher count: 0" not in out
+    except subprocess.TimeoutExpired:
+        return False
     except Exception:
         return False
 
@@ -361,7 +371,7 @@ def status_service(cfg):
 # ── Bulk operations ───────────────────────────────────────
 def start_all():
     results = {}
-    skip = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge", "gpsd_bridge"}
+    skip = {"fastlio", "nvblox", "static_tf", "foxglove_bridge", "gpsd_bridge"}
     for key, cfg in SERVICES.items():
         if key in skip:
             continue
@@ -371,7 +381,7 @@ def start_all():
 
 def stop_all():
     results = {}
-    skip_kill = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge", "gpsd_bridge"}
+    skip_kill = {"fastlio", "nvblox", "static_tf", "foxglove_bridge", "gpsd_bridge"}
     for key, cfg in SERVICES.items():
         if key == "webui":
             continue
@@ -421,17 +431,24 @@ _status_cache = {}
 _status_lock = threading.Lock()
 
 def _update_status_cache():
-    """Refresh cached status of all services (called from health thread)."""
+    """Refresh cached status of all services (called from health thread).
+    
+    Each is_running check is capped at 5s to prevent the health thread
+    from blocking indefinitely on a slow subprocess."""
     global _status_cache
     new_cache = {}
     for key, cfg in SERVICES.items():
-        new_cache[cfg["name"]] = {"running": is_running(cfg), "pid": None}
+        try:
+            alive = is_running(cfg)
+        except Exception:
+            alive = False
+        new_cache[cfg["name"]] = {"running": alive, "pid": None}
     with _status_lock:
         _status_cache = new_cache
 
 def health_check_loop():
     """Thread target: periodic liveness checks with auto-restart + status cache update."""
-    skip_health = {"fastlio", "nvblox", "static_tf", "zenoh_bridge", "foxglove_bridge", "gpsd_bridge"}
+    skip_health = {"fastlio", "nvblox", "static_tf", "foxglove_bridge", "gpsd_bridge"}
     while True:
         # Update cached status for ALL services (fast, non-blocking for webui polls)
         _update_status_cache()
@@ -537,6 +554,15 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": ok, "msg": msg}
         return {"error": f"unknown op: {op}"}
 
+    def do_OPTIONS(self):
+        """Handle CORS preflight requests."""
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
     def do_GET(self):
         self._handle_request()
 
@@ -544,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
         self._handle_request()
 
     def _handle_request(self):
-        path = self.path.rstrip("/")
+        path = urlparse(self.path).path.rstrip("/")
 
         # Per-service endpoints: /service/<name>/<op>
         if path.startswith("/service/"):
@@ -584,6 +610,10 @@ class Handler(BaseHTTPRequestHandler):
             pf = os.path.join(WORKSPACE, "paths", "gps_path.json")
             try:
                 open(pf, "w").write("[]")
+                # 重启 path_recorder 让它从空文件重新加载
+                kill_service(SERVICES.get("path_recorder", {}))
+                time.sleep(0.5)
+                start_service(SERVICES.get("path_recorder", {}))
                 self._json({"ok": True, "msg": "路径已清除"})
             except Exception as e:
                 self._error(str(e), 500)

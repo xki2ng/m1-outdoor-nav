@@ -42,35 +42,13 @@ public:
   M1FullController() : Node("m1_full_controller") {
     RCLCPP_INFO(get_logger(), "M1全功能控制器启动...");
 
-    // SDK 连接
+    // 1. 创建 SDK Client
     sdk::ConnectionConfig cfg;
     cfg.connect_timeout_ms = 8000;
     client_ = std::make_unique<sdk::SDKClient>(
         [](const std::error_code&) {}, cfg, sdk::TransportProtocol::WebSocket);
 
-    RCLCPP_INFO(get_logger(), "连接 192.168.168.168:8081...");
-    client_->Connect("192.168.168.168", "8081", true);
-
-    auto t0 = std::chrono::steady_clock::now();
-    while (!client_->IsConnected()) {
-      if (std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - t0).count() > 15000) {
-        RCLCPP_FATAL(get_logger(), "连接超时!"); rclcpp::shutdown(); return;
-      }
-      std::this_thread::sleep_for(200ms);
-    }
-    RCLCPP_INFO(get_logger(), "SDK已连接");
-
-    client_->TakeControl(5000);
-    std::this_thread::sleep_for(500ms);
-    RCLCPP_INFO(get_logger(), "控制权已获取");
-
-    // 默认开启传感器数据流
-    client_->SetLuxConfig(true, 5000);
-    client_->SetMcConfig(true, 5000);
-    RCLCPP_INFO(get_logger(), "传感器数据流已开启 (Lux + MC)");
-
-    // ROS2 接口 — 必须在 SetDataCallback 之前创建！
+    // 2. 创建 ROS2 接口 (在 Connect 之前，确保回调就绪)
     cmd_vel_sub_ = create_subscription<geometry_msgs::msg::Twist>(
         "/cmd_vel", 10,
         [this](geometry_msgs::msg::Twist::SharedPtr msg) {
@@ -84,7 +62,6 @@ public:
         "/faults", 10);
     fault_snapshot_pub_ = create_publisher<std_msgs::msg::String>(
         "/faults_snapshot", 10);
-    // BEST_EFFORT QoS to match rosbridge subscription (default RELIABLE won't deliver)
     auto sensor_qos = rclcpp::QoS(10).best_effort();
     lux_pub_ = create_publisher<m1_sdk_controller::msg::LuxData>(
         "/lux_data", sensor_qos);
@@ -93,9 +70,34 @@ public:
     joint_state_pub_ = create_publisher<sensor_msgs::msg::JointState>(
         "/joint_states", sensor_qos);
 
-    // SDK 回调 — 现在 publishers 已就绪
+    // 3. 注册数据回调 (必须在 Connect 之前，否则数据会丢失)
     client_->SetDataCallback(
         std::shared_ptr<sdk::IDataCallback>(this, [](sdk::IDataCallback*){}));
+    RCLCPP_INFO(get_logger(), "数据回调已注册");
+
+    // 4. 连接 M1 SDK
+    RCLCPP_INFO(get_logger(), "连接 192.168.168.168:8081...");
+    client_->Connect("192.168.168.168", "8081", true);
+
+    auto t0 = std::chrono::steady_clock::now();
+    while (!client_->IsConnected()) {
+      if (std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now() - t0).count() > 15000) {
+        RCLCPP_FATAL(get_logger(), "连接超时!"); rclcpp::shutdown(); return;
+      }
+      std::this_thread::sleep_for(200ms);
+    }
+    RCLCPP_INFO(get_logger(), "SDK已连接");
+
+    // 5. 获取控制权
+    client_->TakeControl(5000);
+    std::this_thread::sleep_for(500ms);
+    RCLCPP_INFO(get_logger(), "控制权已获取");
+
+    // 6. 开启传感器数据流
+    client_->SetLuxConfig(true, 5000);
+    client_->SetMcConfig(true, 5000);
+    RCLCPP_INFO(get_logger(), "传感器数据流已开启 (Lux + MC)");
 
     // 姿态服务 (Trigger)
     add_trigger("/stand_up", [this](){ client_->StandUp(5000);

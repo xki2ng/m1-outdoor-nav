@@ -1,0 +1,22 @@
+[Unit]
+Description=M1 SSH Reverse Tunnel — expose local services to public server
+After=network.target m1-control-server.service
+Wants=m1-control-server.service
+
+[Service]
+Type=simple
+User=nvidia
+Environment="SSHPASS=Pi3.1514927"
+ExecStart=/usr/bin/sshpass -e /usr/bin/autossh -M 0 -N \
+    -o "ServerAliveInterval=30" \
+    -o "ServerAliveCountMax=3" \
+    -o "StrictHostKeyChecking=no" \
+    -o "ExitOnForwardFailure=yes" \
+    -R 0.0.0.0:8001:localhost:8001 \
+    -R 0.0.0.0:9090:localhost:9090 \
+    admin@39.105.71.173
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

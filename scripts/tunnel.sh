@@ -4,7 +4,7 @@ REMOTE_HOST="admin@39.105.71.173"
 REMOTE_PORT=8001
 LOCAL_PORT=8001
 
-export SSHPASS="Pi3.1514927"
+export SSHPASS="YOUR_SSH_PASSWORD_HERE"  # 部署前请修改
 
 while true; do
     echo "[$(date)] 建立隧道: $REMOTE_HOST:$REMOTE_PORT → localhost:$LOCAL_PORT"
